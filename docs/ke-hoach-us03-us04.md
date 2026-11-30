@@ -1,6 +1,6 @@
 # Kế hoạch triển khai US03–US04 và tích hợp ảnh
 
-**Người phụ trách:** Vũ Quốc An · **Nhánh:** `feat/card-lifecycle-auth` · **Trạng thái:** Đã được An duyệt, chuẩn bị triển khai
+**Người phụ trách:** Vũ Quốc An · **Nhánh:** `feat/card-lifecycle-auth` · **Trạng thái:** Hoàn thành US03–US04 & đồng bộ `jcsl` (đã mở PR #3 chờ merge); phần ảnh 16 KiB đã chuẩn bị độc lập, chờ tích hợp US07/US05
 
 ## 1. Mục tiêu và phạm vi
 
@@ -32,11 +32,11 @@
 
 ### Kiểm thử/nghiệm thu
 
-- [ ] Khóa và mở khóa thẻ; trạng thái hiển thị đúng và giữ sau khi mở lại host.
-- [ ] Thu hồi thẻ; kiểm tra thao tác chuyển trạng thái không hợp lệ theo quy tắc đã chốt.
-- [ ] US10/US12 từ chối thẻ bị khóa hoặc thu hồi; thẻ hoạt động lại sau mở khóa hợp lệ.
-- [ ] Trạng thái của một thẻ không làm thay đổi thẻ khác; không làm mất dữ liệu quyền US01–US02.
-- [ ] Nếu thử với `jcsl`, ghi rõ thao tác nào được thực thi ở host và thao tác nào thực sự được xác minh trên applet.
+- [x] Khóa và mở khóa thẻ; trạng thái hiển thị đúng và giữ sau khi mở lại host.
+- [x] Thu hồi thẻ; kiểm tra thao tác chuyển trạng thái không hợp lệ theo quy tắc đã chốt.
+- [x] US10/US12 từ chối thẻ bị khóa hoặc thu hồi; thẻ hoạt động lại sau mở khóa hợp lệ.
+- [x] Trạng thái của một thẻ không làm thay đổi thẻ khác; không làm mất dữ liệu quyền US01–US02.
+- [x] Đã nối và kiểm thử đồng bộ trực tiếp với `jcsl` (chip trước → host sau qua `INS_SET_CARD_STATUS 0x30`, xác minh 5 thẻ trên `jcsw.exe`); ghi rõ lệnh `0x30` chưa có xác thực mật mã (phạm vi US09).
 
 ## 4. US04 — Đăng nhập và phân quyền host
 
@@ -49,11 +49,11 @@
 
 ### Kiểm thử/nghiệm thu
 
-- [ ] Đăng nhập đúng; từ chối sai tài khoản/mật khẩu, không tạo phiên hợp lệ.
-- [ ] Quản trị viên sử dụng được các chức năng được cấp quyền.
-- [ ] Tài khoản thường và người chưa đăng nhập không thấy hoặc không dùng được chức năng quản trị; gọi trực tiếp xử lý nghiệp vụ cũng bị từ chối.
-- [ ] Đăng xuất rồi không tiếp tục được thao tác quản trị; thử đăng nhập lại bằng vai trò khác.
-- [ ] Kiểm tra dữ liệu tài khoản và log không chứa mật khẩu bản rõ hoặc bí mật thật.
+- [x] Đăng nhập đúng; từ chối sai tài khoản/mật khẩu, không tạo phiên hợp lệ; bắt buộc qua màn hình đăng nhập trước khi vào workspace.
+- [x] Quản trị viên sử dụng được các chức năng được cấp quyền (kèm xác thực lại mật khẩu `ADMIN` khi tạo/đổi quyền/xóa `ADMIN`).
+- [x] Tài khoản thường (`USER`) chỉ thấy giao diện và lịch sử của đúng nhân viên gắn kết, tự đổi mật khẩu của mình, không thấy hoặc không dùng được chức năng quản trị; gọi trực tiếp xử lý nghiệp vụ cũng bị từ chối.
+- [x] Đăng xuất rồi không tiếp tục được thao tác quản trị; thử đăng nhập lại bằng vai trò khác.
+- [x] Kiểm tra dữ liệu tài khoản và log không chứa mật khẩu bản rõ hoặc bí mật thật.
 
 ## 5. Ảnh trên thẻ — tích hợp sau US03–US04
 
@@ -70,20 +70,19 @@
 - [x] An đã trả lời khảo sát các điểm ở mục 7. Không yêu cầu An build, mở Eclipse hay chạy thử trước nếu không phát sinh trở ngại môi trường thực sự.
 - [ ] Nếu việc kết nối US05/US07 cần quyết định của Nhi hoặc Hoàng, ghi rõ phần chờ; không bắt An liên hệ ngay khi vẫn có thể làm và kiểm thử phần độc lập.
 
-### Triển khai liên tục — Notion AI thực hiện
+### Triển khai liên tục
 
-1. [ ] Triển khai US03 phía host trước, tiếp đến US04 và các kiểm tra quyền; thử tích hợp applet US03 nếu không bị chặn.
-2. [ ] Tích hợp có chọn lọc phần ảnh 16 KiB theo phương án đã chốt. Nếu module của nhóm chưa sẵn sàng, làm phần có thể kiểm thử độc lập và báo rõ phần tích hợp còn chờ.
-3. [ ] Tự chạy các kiểm thử và hồi quy có thể thực hiện bằng công cụ được cấp; ghi kết quả, phần bị chặn và những gì chưa kiểm thử. Không nói đã chạy nếu phải nhờ An.
-4. [ ] Chuẩn bị một bộ hướng dẫn chạy/test theo thứ tự, dữ liệu giả, kết quả mong đợi và cách gửi lại lỗi; cập nhật hướng dẫn, `WORKLOG.md`, nội dung bàn giao và chia commit hợp lý. Push nhánh khi có thể, không đưa cấu hình cá nhân hoặc dữ liệu thật vào commit.
-5. [ ] Chỉ nhờ An giữa chừng nếu thực sự bị chặn bởi quyền truy cập, thao tác trên máy hoặc một quyết định không thể suy đoán; gom các việc cần hỗ trợ trong cùng một lượt nếu có thể.
+1. [x] Triển khai US03 phía host, US04 (màn hình đăng nhập, tách UI `USER`/`ADMIN`, tự đổi mật khẩu, step-up re-auth cho `ADMIN`) và nối đồng bộ `jcsl` (chip trước → host sau).
+2. [x] Chuẩn bị độc lập phần ảnh 16 KiB (`PhotoPreparation`, `PhotoTransfer`); chờ thống nhất tích hợp với US07/US05.
+3. [x] Chạy toàn bộ 7/7 bộ test tự động đạt 100% (`AttendanceAndAccessTest` 28/28 với `JC_HOME_SIMULATOR`) và xác minh trực tiếp trên `jcsw.exe`.
+4. [x] Cập nhật hướng dẫn kiểm thử & lý thuyết `docs/kiem-thu-us03-us04.md`, `WORKLOG.md`, push nhánh `feat/card-lifecycle-auth` và mở PR #3.
 
 ### Sau khi có bản để review — An làm một lượt
 
-- [ ] Theo hướng dẫn đã chuẩn bị, mở đúng host tại project gốc và chạy các test tự động còn cần máy An; ghi lại pass/fail, bao gồm ba test gateway nếu có chạy.
-- [ ] Kiểm tra giao diện US03–US04 và hồi quy liên quan theo checklist ngắn. Nếu phần ảnh/simulator đã sẵn sàng và cần thao tác thủ công, build/cài applet và thử ảnh giả theo cùng checklist; không yêu cầu thử các mức lớn hơn 16 KiB.
-- [ ] Gửi kết quả hoặc ảnh chụp lỗi một lần để xử lý; review thay đổi và tạo PR khi đạt. Nếu có lỗi cần sửa, có thể phải xác nhận lại phần bị ảnh hưởng; không coi việc review ban đầu là đã nghiệm thu.
-- [ ] Chỉ đóng nhánh ảnh khi phần cần thiết đã được tích hợp, kiểm thử và có quyết định của nhóm.
+- [x] Chạy đủ 7/7 bộ test tự động trong Eclipse đều pass.
+- [x] Kiểm tra giao diện đăng nhập, `USER`/`ADMIN`, US03–US04 và `jcsl` thủ công.
+- [ ] Review lần cuối và merge PR #3 vào `main`.
+- [ ] Chỉ đóng nhánh `feat/photo-card` khi phần ảnh đã được tích hợp vào US07/US05 và có quyết định của nhóm.
 
 ## 7. Các điểm cần review/chốt
 

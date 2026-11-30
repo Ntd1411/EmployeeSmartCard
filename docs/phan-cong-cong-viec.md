@@ -54,19 +54,19 @@
 
 | ID | User Story | Người phụ trách | MSSV | SP | Sprint | Tiêu chí nghiệm thu | Trạng thái |
 |---|---|---|---:|---:|---|---|---|
-| `US01` | Quản lý quyền truy cập theo phòng ban, chức vụ | Vũ Quốc An | CT070201 | 5 | Tuần 1 | Tạo/sửa quy tắc quyền theo khu vực, phòng ban, chức vụ; lưu và áp dụng được cho nhân viên | Chưa bắt đầu |
-| `US02` | Cấp và quản lý quyền truy cập tạm thời | Vũ Quốc An | CT070201 | 5 | Tuần 2 | Cấp quyền có ngày bắt đầu/kết thúc; quyền hết hạn không còn hiệu lực | Chưa bắt đầu |
-| `US03` | Khóa, mở khóa và thu hồi thẻ | Vũ Quốc An | CT070201 | 3 | Tuần 2 | Đổi trạng thái thẻ ảo; thẻ bị khóa/thu hồi không sử dụng được | Chưa bắt đầu |
-| `US04` | Đăng nhập và quản lý tài khoản | Vũ Quốc An | CT070201 | 3 | Tuần 1 | Đăng nhập/đăng xuất; chức năng quản trị chỉ hiện cho tài khoản có quyền | Chưa bắt đầu |
+| `US01` | Quản lý quyền truy cập theo phòng ban, chức vụ | Vũ Quốc An | CT070201 | 5 | Tuần 1 | Tạo/sửa quy tắc quyền theo khu vực, phòng ban, chức vụ; lưu và áp dụng được cho nhân viên | Hoàn thành |
+| `US02` | Cấp và quản lý quyền truy cập tạm thời | Vũ Quốc An | CT070201 | 5 | Tuần 2 | Cấp quyền có ngày bắt đầu/kết thúc; quyền hết hạn không còn hiệu lực | Hoàn thành |
+| `US03` | Khóa, mở khóa và thu hồi thẻ | Vũ Quốc An | CT070201 | 3 | Tuần 2 | Đổi trạng thái thẻ ảo; thẻ bị khóa/thu hồi không sử dụng được | Hoàn thành (PR #3) |
+| `US04` | Đăng nhập và quản lý tài khoản | Vũ Quốc An | CT070201 | 3 | Tuần 1 | Đăng nhập/đăng xuất; chức năng quản trị chỉ hiện cho tài khoản có quyền | Hoàn thành (PR #3) |
 | `US05` | Quản lý hồ sơ nhân viên (thêm, sửa, xóa, tìm kiếm) | Phạm Hoa Nhi | CT070236 | 5 | Tuần 1 | CRUD nhân viên và tìm kiếm; thông tin hiển thị thống nhất | Chưa bắt đầu |
 | `US06` | Xem lịch sử chấm công và xuất báo cáo | Phạm Hoa Nhi | CT070236 | 3 | Tuần 2 | Xem/lọc lịch sử theo nhân viên/ngày; xuất bảng dữ liệu CSV | Chưa bắt đầu |
 | `US07` | Tạo và quản lý thẻ nhân viên mô phỏng | Nguyễn Huy Hoàng | CT070221 | 5 | Tuần 1 | Tạo thẻ ảo gắn nhân viên, hiển thị mã thẻ và trạng thái; không dùng phần cứng | Chưa bắt đầu |
 | `US08` | Xác thực thẻ bằng mã PIN | Nguyễn Huy Hoàng | CT070221 | 3 | Tuần 1 | Nhập PIN để xác thực thẻ ảo; từ chối khi PIN sai | Chưa bắt đầu |
 | `US09` | Mô phỏng bảo mật thẻ bằng AES và RSA | Nguyễn Huy Hoàng | CT070221 | 5 | Tuần 2 | Mã hóa/xác minh bằng AES và RSA trong mô phỏng; phát hiện dữ liệu sai hoặc giả mạo theo kịch bản thử nghiệm | Chưa bắt đầu |
-| `US10` | Chấm công vào ca, ra ca | Nguyễn Tuấn Dũng | CT070212 | 5 | Tuần 1 | Ghi check-in/check-out hợp lệ và lưu thời điểm vào hệ thống | Chưa bắt đầu |
-| `US11` | Tự động tính thời gian làm việc | Nguyễn Tuấn Dũng | CT070212 | 3 | Tuần 2 | Tính số giờ từ cặp vào-ra và xử lý ca thiếu dữ liệu | Chưa bắt đầu |
-| `US12` | Mô phỏng kiểm soát ra vào khu vực | Nguyễn Tuấn Dũng | CT070212 | 5 | Tuần 2 | Nhập/chọn thẻ ảo, khu vực, thời điểm; trả kết quả cho phép/từ chối theo quyền và trạng thái thẻ | Chưa bắt đầu |
-| `US13` | Thống kê dữ liệu chấm công | Nguyễn Tuấn Dũng | CT070212 | 3 | Tuần 2 | Tổng hợp số lần chấm công, ngày công/giờ làm theo nhân viên, khoảng ngày | Chưa bắt đầu |
+| `US10` | Chấm công vào ca, ra ca | Nguyễn Tuấn Dũng | CT070212 | 5 | Tuần 1 | Ghi check-in/check-out hợp lệ và lưu thời điểm vào hệ thống | Hoàn thành |
+| `US11` | Tự động tính thời gian làm việc | Nguyễn Tuấn Dũng | CT070212 | 3 | Tuần 2 | Tính số giờ từ cặp vào-ra và xử lý ca thiếu dữ liệu | Hoàn thành |
+| `US12` | Mô phỏng kiểm soát ra vào khu vực | Nguyễn Tuấn Dũng | CT070212 | 5 | Tuần 2 | Nhập/chọn thẻ ảo, khu vực, thời điểm; trả kết quả cho phép/từ chối theo quyền và trạng thái thẻ | Hoàn thành |
+| `US13` | Thống kê dữ liệu chấm công | Nguyễn Tuấn Dũng | CT070212 | 3 | Tuần 2 | Tổng hợp số lần chấm công, ngày công/giờ làm theo nhân viên, khoảng ngày | Hoàn thành |
 | **Tổng** | — | — | — | **53** | — | — | — |
 
 ---
@@ -80,15 +80,15 @@
 #### Danh sách User Story được giao
 
 **Tuần 1 (Sprint 1 — 8 SP):**
-- [ ] **`US01` — Quản lý quyền truy cập theo phòng ban, chức vụ (`5 SP`)**
+- [x] **`US01` — Quản lý quyền truy cập theo phòng ban, chức vụ (`5 SP`)**
   - *Tiêu chí nghiệm thu:* Tạo/sửa quy tắc quyền theo khu vực, phòng ban, chức vụ; lưu và áp dụng được cho nhân viên.
-- [ ] **`US04` — Đăng nhập và quản lý tài khoản (`3 SP`)**
+- [x] **`US04` — Đăng nhập và quản lý tài khoản (`3 SP`)**
   - *Tiêu chí nghiệm thu:* Đăng nhập/đăng xuất; chức năng quản trị chỉ hiện cho tài khoản có quyền.
 
 **Tuần 2 (Sprint 2 — 8 SP):**
-- [ ] **`US02` — Cấp và quản lý quyền truy cập tạm thời (`5 SP`)**
+- [x] **`US02` — Cấp và quản lý quyền truy cập tạm thời (`5 SP`)**
   - *Tiêu chí nghiệm thu:* Cấp quyền có ngày bắt đầu/kết thúc; quyền hết hạn không còn hiệu lực.
-- [ ] **`US03` — Khóa, mở khóa và thu hồi thẻ (`3 SP`)**
+- [x] **`US03` — Khóa, mở khóa và thu hồi thẻ (`3 SP`)**
   - *Tiêu chí nghiệm thu:* Đổi trạng thái thẻ ảo; thẻ bị khóa/thu hồi không sử dụng được.
 
 #### Lịch trình 14 ngày
