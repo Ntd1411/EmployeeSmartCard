@@ -23,6 +23,7 @@ public final class AccountPanel extends JPanel {
     private final JLabel sessionLabel = new JLabel();
     private final DefaultTableModel model = UiTheme.readOnlyTableModel("Tài khoản", "Vai trò");
     private final JTable table = new JTable(model);
+    private final JScrollPane tableScroll = new JScrollPane(table);
     private final JButton setup=new JButton("Tạo quản trị viên đầu tiên");
     private final JButton login=new JButton("Đăng nhập"), logout=new JButton("Đăng xuất");
     private final JButton add=new JButton("Tạo tài khoản"), edit=new JButton("Sửa tài khoản"), delete=new JButton("Xóa tài khoản");
@@ -31,7 +32,7 @@ public final class AccountPanel extends JPanel {
         setLayout(new BorderLayout(6,6));
         JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
         actions.add(sessionLabel); actions.add(setup); actions.add(login); actions.add(logout); actions.add(add); actions.add(edit); actions.add(delete);
-        add(actions,BorderLayout.NORTH); add(new JScrollPane(table),BorderLayout.CENTER);
+        add(actions,BorderLayout.NORTH); add(tableScroll,BorderLayout.CENTER);
         setup.addActionListener(e -> credentials(true)); login.addActionListener(e -> credentials(false));
         logout.addActionListener(e -> { accounts.logout(); refresh(); onSessionChanged.run(); });
         add.addActionListener(e -> editAccount(false)); edit.addActionListener(e -> editAccount(true));
@@ -49,8 +50,10 @@ public final class AccountPanel extends JPanel {
         login.setVisible(accounts.currentUser()==null && !accounts.needsSetup());
         logout.setVisible(accounts.currentUser()!=null);
         add.setVisible(accounts.isAdmin()); edit.setVisible(accounts.isAdmin()); delete.setVisible(accounts.isAdmin());
+        tableScroll.setVisible(accounts.isAdmin());
         model.setRowCount(0);
         if(accounts.isAdmin()) for(String entry:accounts.listUsers()) { String[] p=entry.split("\\t",-1); model.addRow(p); }
+        revalidate(); repaint();
     }
     private void credentials(boolean setup) {
         if(setup && !accounts.needsSetup()) { showError(new IllegalStateException("Tài khoản đã được thiết lập.")); return; }

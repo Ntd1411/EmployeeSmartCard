@@ -57,6 +57,7 @@ public class AccessSimulationPanel extends JPanel {
     private final JComboBox<CardStatus> quickStatusCombo = new JComboBox<>(CardStatus.values());
     private final JCheckBox quickPinBox = new JCheckBox("PIN đã xác thực");
     private final JCheckBox quickCryptoBox = new JCheckBox("AES/RSA hợp lệ");
+    private final JLabel quickControlLabel = new JLabel("Điều chỉnh thẻ mô phỏng:");
     private final JPanel quickPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
 
     private final JLabel decisionBanner = new JLabel("Chọn thẻ, khu vực, thời điểm và nhấn Kiểm tra ra vào.");
@@ -119,6 +120,7 @@ public class AccessSimulationPanel extends JPanel {
 
     /** The host hides simulation state controls from non-admin sessions. */
     public void setAdminAccess(boolean admin) {
+        quickControlLabel.setVisible(admin);
         quickPanel.setVisible(admin);
     }
 
@@ -182,7 +184,7 @@ public class AccessSimulationPanel extends JPanel {
         gbc.gridwidth = 1;
         gbc.fill = GridBagConstraints.NONE;
         gbc.weightx = 0.0;
-        form.add(new JLabel("Điều chỉnh thẻ mô phỏng:"), gbc);
+        form.add(quickControlLabel, gbc);
 
         quickPanel.add(quickStatusCombo);
         quickPanel.add(quickPinBox);
@@ -251,19 +253,31 @@ public class AccessSimulationPanel extends JPanel {
         try {
             requireAdmin.run();
             CardStatus targetStatus = (CardStatus) quickStatusCombo.getSelectedItem();
+            boolean syncedChip = false;
             if (lifecycle != null) {
-                if (simulatorGateway != null && simulatorGateway.isConnected() && card.getStatus() != targetStatus) {
-                    throw new IllegalStateException("Chưa hỗ trợ đồng bộ trạng thái thẻ với jcsl an toàn; hãy ngắt jcsl trước khi đổi trạng thái host.");
+                CardLifecycleService.CardStatusSyncHook syncHook = null;
+                if (simulatorGateway != null && simulatorGateway.isConnected()) {
+                    syncHook = (id, status) -> {
+                        CardGateway.CardGatewayResult chipResult = simulatorGateway.setCardStatus(id, status);
+                        onGatewayActivity.run();
+                        if (!chipResult.isSuccess()) {
+                            throw new IllegalStateException(
+                                    "Không thể đồng bộ trạng thái thẻ lên jcsl: " + chipResult.getMessage());
+                        }
+                    };
+                    syncedChip = card.getStatus() != targetStatus;
                 }
-                lifecycle.changeStatus(card.getCardId(), targetStatus);
+                lifecycle.changeStatus(card.getCardId(), targetStatus, syncHook);
             } else {
                 card.setStatus(targetStatus);
             }
             card.setPinVerified(targetStatus == CardStatus.ACTIVE && quickPinBox.isSelected());
             card.setCryptoVerified(quickCryptoBox.isSelected());
+            refreshData();
             onCardStateChanged.run();
+            String scope = syncedChip ? "jcsl và host" : "host";
             UiTheme.setNeutralBanner(decisionBanner,
-                    "Đã cập nhật trạng thái host cho " + card.getCardId() + ": " + targetStatus);
+                    "Đã cập nhật trạng thái " + scope + " cho " + card.getCardId() + ": " + targetStatus);
         } catch (Exception ex) {
             syncQuickCardControls();
             UiTheme.setBanner(decisionBanner, false, ex.getMessage());

@@ -69,7 +69,9 @@ public final class AccountService {
     }
     /** Update role and optionally password; an empty password keeps the existing hash. */
     public synchronized void update(String username, char[] password, Role role) throws IOException {
-        requireAdmin(); Objects.requireNonNull(role); Account old=accounts.get(username);
+        requireAdmin(); Objects.requireNonNull(role);
+        String key = username == null ? null : username.trim();
+        Account old = key == null ? null : accounts.get(key);
         if (old == null) throw new IllegalArgumentException("Không tìm thấy tài khoản.");
         if (old.role == Role.ADMIN && role != Role.ADMIN && adminCount() == 1) throw new IllegalArgumentException("Phải giữ ít nhất một quản trị viên.");
         Account changed;
@@ -80,11 +82,13 @@ public final class AccountService {
         if (old.name.equals(session) && role != Role.ADMIN) session=null;
     }
     public synchronized void delete(String username) throws IOException {
-        requireAdmin(); Account old=accounts.get(username);
+        requireAdmin();
+        String key = username == null ? null : username.trim();
+        Account old = key == null ? null : accounts.get(key);
         if (old == null) throw new IllegalArgumentException("Không tìm thấy tài khoản.");
         if (old.role == Role.ADMIN && adminCount() == 1) throw new IllegalArgumentException("Phải giữ ít nhất một quản trị viên.");
-        Map<String,Account> next = new LinkedHashMap<>(accounts); next.remove(username);
-        persist(next); accounts=next; if (username.equals(session)) session=null;
+        Map<String,Account> next = new LinkedHashMap<>(accounts); next.remove(old.name);
+        persist(next); accounts=next; if (old.name.equals(session)) session=null;
     }
     private int adminCount() { return (int) accounts.values().stream().filter(a -> a.role==Role.ADMIN).count(); }
     private String validateName(String value) {

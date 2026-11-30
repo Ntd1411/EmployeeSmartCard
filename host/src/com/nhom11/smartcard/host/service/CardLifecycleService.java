@@ -43,8 +43,24 @@ public final class CardLifecycleService {
         }
     }
 
+    /** Optional chip-side synchronization hook invoked before host state is persisted. */
+    @FunctionalInterface
+    public interface CardStatusSyncHook {
+        void sync(String cardId, CardStatus target) throws IOException;
+    }
+
     /** Persist before modifying the live card; authorization is checked in the service. */
     public synchronized void changeStatus(String cardId, CardStatus target) throws IOException {
+        changeStatus(cardId, target, null);
+    }
+
+    /**
+     * Changes card lifecycle status with optional chip-side sync.
+     * When {@code syncHook} is provided, chip synchronization runs before persisting host state
+     * so chip failures never leave host and applet out of sync.
+     */
+    public synchronized void changeStatus(String cardId, CardStatus target, CardStatusSyncHook syncHook)
+            throws IOException {
         requireAdmin.run();
         Objects.requireNonNull(target, "status");
         VirtualCard card = cards.findByCardId(cardId)
@@ -54,6 +70,9 @@ public final class CardLifecycleService {
             throw new IllegalArgumentException("Thẻ đã thu hồi không thể mở lại.");
         }
         if (current == target) return;
+        if (syncHook != null) {
+            syncHook.sync(card.getCardId(), target);
+        }
         Map<String, CardStatus> next = new LinkedHashMap<>(saved);
         next.put(card.getCardId(), target);
         persist(next);

@@ -18,6 +18,7 @@ import com.nhom11.smartcard.host.service.AttendanceService;
 import com.nhom11.smartcard.host.service.AttendanceStatisticsService;
 import com.nhom11.smartcard.host.service.ShiftPairingService;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -131,11 +132,13 @@ public class MainApp {
             }
         };
 
-        JFrame frame = new JFrame("Nhóm 11 — Quản lý Quyền, Chấm công & Kiểm soát Ra vào");
+        JFrame frame = new JFrame("Nhóm 11 — Đăng nhập Hệ thống Thẻ Nhân viên");
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setSize(1120, 720);
         frame.setLocationRelativeTo(null);
-        frame.setLayout(new BorderLayout(6, 6));
+        CardLayout rootLayout = new CardLayout();
+        JPanel rootContainer = new JPanel(rootLayout);
+        frame.setContentPane(rootContainer);
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -171,6 +174,12 @@ public class MainApp {
         };
 
         JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 4));
+        JLabel roleBadge = new JLabel("Chưa đăng nhập");
+        roleBadge.setFont(roleBadge.getFont().deriveFont(Font.BOLD));
+        roleBadge.setOpaque(true);
+        roleBadge.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
+        JButton logoutTopBtn = new JButton("Đăng xuất");
+
         JButton resetSeedBtn = new JButton("Nạp lại dữ liệu mẫu");
         resetSeedBtn.addActionListener(e -> {
             if (!accountService.isAdmin()) { JOptionPane.showMessageDialog(frame, "Cần đăng nhập quản trị."); return; }
@@ -188,6 +197,8 @@ public class MainApp {
                 refreshAllTabs.run();
             }
         });
+        row1.add(roleBadge);
+        row1.add(logoutTopBtn);
         row1.add(resetSeedBtn);
         row1.add(securityCheck);
         row1.add(modeBadge);
@@ -209,11 +220,11 @@ public class MainApp {
         JTabbedPane tabs = new JTabbedPane();
 
         java.util.function.Supplier<String> resolveFocusedCardId = () -> {
-            int idx = tabs.getSelectedIndex();
+            java.awt.Component selectedComp = tabs.getSelectedComponent();
             String selected = null;
-            if (idx == 0) {
+            if (selectedComp == attendancePanel) {
                 selected = attendancePanel.getSelectedCardId();
-            } else if (idx == 3) {
+            } else if (selectedComp == accessPanel) {
                 selected = accessPanel.getSelectedCardId();
             }
             return selected != null ? selected : "CARD-001";
@@ -476,45 +487,109 @@ public class MainApp {
         topArea.add(topRows, BorderLayout.CENTER);
         topArea.add(apduTraceLabel, BorderLayout.SOUTH);
 
-        tabs.addTab("US10 · Chấm công", attendancePanel);
-        tabs.addTab("US11 · Tính giờ làm", shiftPanel);
-        tabs.addTab("US13 · Thống kê", statsPanel);
-        tabs.addTab("US12 · Kiểm soát ra vào", accessPanel);
-        AccountPanel accountPanel = new AccountPanel(accountService, () -> {
+        JPanel workspacePanel = new JPanel(new BorderLayout(6, 6));
+        workspacePanel.add(topArea, BorderLayout.NORTH);
+        workspacePanel.add(tabs, BorderLayout.CENTER);
+
+        final LoginPanel[] loginPanelRef = new LoginPanel[1];
+        final AccountPanel[] accountPanelRef = new AccountPanel[1];
+
+        Runnable applySessionView = () -> {
+            String currentUser = accountService.currentUser();
+            if (currentUser == null) {
+                frame.setTitle("Nhóm 11 — Đăng nhập Hệ thống Thẻ Nhân viên");
+                accessPanel.setAdminAccess(false);
+                resetSeedBtn.setVisible(false);
+                resetSeedBtn.setEnabled(false);
+                securityCheck.setVisible(false);
+                securityCheck.setEnabled(false);
+                securityCheck.setSelected(true);
+                deployBtn.setVisible(false);
+                deployBtn.setEnabled(false);
+                tabs.removeAll();
+                if (loginPanelRef[0] != null) {
+                    loginPanelRef[0].refreshMode();
+                }
+                rootLayout.show(rootContainer, "AUTH");
+                return;
+            }
+
             boolean admin = accountService.isAdmin();
+            if (admin) {
+                frame.setTitle("Nhóm 11 — Giao diện Quản trị (ADMIN: " + currentUser + ")");
+                roleBadge.setText("ADMIN: " + currentUser);
+                roleBadge.setBackground(new Color(219, 234, 254));
+                roleBadge.setForeground(new Color(30, 64, 175));
+            } else {
+                frame.setTitle("Nhóm 11 — Giao diện Người dùng (USER: " + currentUser + ")");
+                roleBadge.setText("USER: " + currentUser);
+                roleBadge.setBackground(new Color(220, 252, 231));
+                roleBadge.setForeground(new Color(22, 101, 52));
+            }
+
             accessPanel.setAdminAccess(admin);
-            int index = tabs.indexOfComponent(policyPanel);
-            if (admin && index < 0) tabs.addTab("US01–02 · Quản lý quyền", policyPanel);
-            else if (!admin && index >= 0) tabs.remove(policyPanel);
+            resetSeedBtn.setVisible(admin);
             resetSeedBtn.setEnabled(admin);
+            securityCheck.setVisible(admin);
             securityCheck.setEnabled(admin);
-            if (!admin) securityCheck.setSelected(true);
+            if (!admin) {
+                securityCheck.setSelected(true);
+            }
+            deployBtn.setVisible(admin);
             deployBtn.setEnabled(admin && !apduGateway.isConnected());
+
+            java.awt.Component prevSelected = tabs.getSelectedComponent();
+            tabs.removeAll();
+            tabs.addTab("US10 · Chấm công", attendancePanel);
+            tabs.addTab("US11 · Tính giờ làm", shiftPanel);
+            if (admin) {
+                tabs.addTab("US13 · Thống kê", statsPanel);
+            }
+            tabs.addTab("US12 · Kiểm soát ra vào", accessPanel);
+            if (admin) {
+                tabs.addTab("US01–02 · Quản lý quyền", policyPanel);
+                tabs.addTab("US04 · Quản lý tài khoản", accountPanelRef[0]);
+            }
+            if (prevSelected != null && tabs.indexOfComponent(prevSelected) >= 0) {
+                tabs.setSelectedComponent(prevSelected);
+            } else {
+                tabs.setSelectedIndex(0);
+            }
+            refreshAllTabs.run();
+            if (accountPanelRef[0] != null) {
+                accountPanelRef[0].refresh();
+            }
+            rootLayout.show(rootContainer, "WORKSPACE");
+        };
+
+        accountPanelRef[0] = new AccountPanel(accountService, applySessionView);
+        loginPanelRef[0] = new LoginPanel(accountService, applySessionView);
+
+        logoutTopBtn.addActionListener(e -> {
+            accountService.logout();
+            applySessionView.run();
         });
-        tabs.addTab("US04 · Tài khoản", accountPanel);
-        resetSeedBtn.setEnabled(false);
-        accessPanel.setAdminAccess(false);
-        securityCheck.setEnabled(false);
-        deployBtn.setEnabled(false);
+
         tabs.addChangeListener(e -> {
-            int idx = tabs.getSelectedIndex();
-            if (idx == 0) {
+            java.awt.Component selected = tabs.getSelectedComponent();
+            if (selected == attendancePanel) {
                 attendancePanel.refreshData();
-            } else if (idx == 1) {
+            } else if (selected == shiftPanel) {
                 shiftPanel.refreshData();
-            } else if (idx == 2) {
+            } else if (selected == statsPanel) {
                 statsPanel.refreshData();
-            } else if (idx == 3) {
+            } else if (selected == accessPanel) {
                 accessPanel.refreshData();
-            } else if (tabs.getSelectedComponent() == policyPanel) {
+            } else if (selected == policyPanel) {
                 policyPanel.refreshData();
-            } else if (tabs.getSelectedComponent() == accountPanel) {
-                accountPanel.refresh();
+            } else if (selected == accountPanelRef[0]) {
+                accountPanelRef[0].refresh();
             }
         });
 
-        frame.add(topArea, BorderLayout.NORTH);
-        frame.add(tabs, BorderLayout.CENTER);
+        rootContainer.add(loginPanelRef[0], "AUTH");
+        rootContainer.add(workspacePanel, "WORKSPACE");
+        applySessionView.run();
         frame.setVisible(true);
     }
 

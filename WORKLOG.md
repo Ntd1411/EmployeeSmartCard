@@ -48,6 +48,17 @@
 
 ---
 
+## [2026-11-30]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Audit US03–US04, sửa lỗi UI/service, nối đồng bộ trạng thái thẻ với `jcsl` và kiểm thử toàn bộ | ✅ Done | Sửa lỗi refresh dropdown và ẩn nhãn non-admin ở `AccessSimulationPanel`, ẩn bảng tài khoản cho non-admin ở `AccountPanel`, `trim()` username ở `AccountService`; nối đồng bộ chip-trước-host-sau qua `CardLifecycleService.CardStatusSyncHook` + `ApduSimulatorCardGateway.setCardStatus`; bổ sung test sync hook và tích hợp US03↔US10/US12 trong `CardLifecycleServiceTest` (22/22 pass). Chạy đạt 7/7 bộ test (gồm `AttendanceAndAccessTest` 28/28 khi truyền `-Djc.simulator.home`), xác minh trực tiếp cài 5 thẻ và đồng bộ `LOCKED`/`ACTIVE`/`REVOKED` trên `jcsw.exe`; cập nhật `docs/kiem-thu-us03-us04.md`. | 20m |
+| Antigravity | Thêm màn hình đăng nhập khởi đầu, tách giao diện `USER`/`ADMIN` và chuyển đổi PDF yêu cầu đề tài sang Markdown | ✅ Done | Thêm `LoginPanel.java` và `CardLayout` trong `MainApp.java` để bắt buộc đăng nhập trước khi vào workspace, tách rõ giao diện `USER` (3 tab vận hành, ẩn nút quản trị) và `ADMIN` (6 tab + nút quản trị + badge vai trò + nút Đăng xuất); chuyển `docs/380457193-1793635060488-viduyeucaudetai2026.pdf` sang `docs/yeu-cau-de-tai-2026.md`; chạy lại 7/7 bộ test đạt 100% và nâng cấp `docs/kiem-thu-us03-us04.md` (bổ sung lý thuyết PBKDF2/defense-in-depth/APDU/SW, điều kiện chuẩn bị và bảng test case chi tiết Phần A–D). | 25m |
+
+**Tổng kết ngày:** Hoàn thiện US03–US04 phía host kèm đồng bộ trạng thái thẻ an toàn với `jcsl` (chip trước, host sau), toàn bộ test tự động và xác minh thực tế trên `jcsw.exe` đều đạt.
+
+---
+
 ## [YYYY-MM-DD]
 
 | Member | Task | Status | Output | Time |
@@ -57,6 +68,17 @@
 | [Tên] | [mô tả task] | ❌ Blocked | [lý do block] | - |
 
 **Tổng kết ngày:** [1-2 câu về tiến độ chung]
+
+---
+
+## [2026-11-30]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Audit US03–US04, sửa lỗi UI/service, nối đồng bộ trạng thái thẻ với `jcsl` và kiểm thử toàn bộ | ✅ Done | Sửa lỗi refresh dropdown và ẩn nhãn non-admin ở `AccessSimulationPanel`, ẩn bảng tài khoản cho non-admin ở `AccountPanel`, `trim()` username ở `AccountService`; nối đồng bộ chip-trước-host-sau qua `CardLifecycleService.CardStatusSyncHook` + `ApduSimulatorCardGateway.setCardStatus`; bổ sung test sync hook và tích hợp US03↔US10/US12 trong `CardLifecycleServiceTest` (22/22 pass). Chạy đạt 7/7 bộ test (gồm `AttendanceAndAccessTest` 28/28 khi truyền `-Djc.simulator.home`), xác minh trực tiếp cài 5 thẻ và đồng bộ `LOCKED`/`ACTIVE`/`REVOKED` trên `jcsw.exe`; cập nhật `docs/kiem-thu-us03-us04.md`. | 20m |
+| Antigravity | Thêm màn hình đăng nhập khởi đầu, tách giao diện `USER`/`ADMIN` và chuyển đổi PDF yêu cầu đề tài sang Markdown | ✅ Done | Thêm `LoginPanel.java` và `CardLayout` trong `MainApp.java` để bắt buộc đăng nhập trước khi vào workspace, tách rõ giao diện `USER` (3 tab vận hành, ẩn nút quản trị) và `ADMIN` (6 tab + nút quản trị + badge vai trò + nút Đăng xuất); chuyển `docs/380457193-1793635060488-viduyeucaudetai2026.pdf` sang `docs/yeu-cau-de-tai-2026.md`; chạy lại 7/7 bộ test đạt 100% và nâng cấp `docs/kiem-thu-us03-us04.md` (bổ sung lý thuyết PBKDF2/defense-in-depth/APDU/SW, điều kiện chuẩn bị và bảng test case chi tiết Phần A–D). | 25m |
+
+**Tổng kết ngày:** Hoàn thiện US03–US04 phía host kèm đồng bộ trạng thái thẻ an toàn với `jcsl` (chip trước, host sau), toàn bộ test tự động và xác minh thực tế trên `jcsw.exe` đều đạt.
 
 ---
 
