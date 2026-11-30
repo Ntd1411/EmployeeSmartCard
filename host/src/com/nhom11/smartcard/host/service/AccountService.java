@@ -85,23 +85,40 @@ public final class AccountService {
         Map<String,Account> next = new LinkedHashMap<>(accounts); next.put(name, makeAccount(name, role, password, emp));
         persist(next); accounts=next;
     }
-    /** Update role and optionally password; keeps existing employee link. */
+    /** Allows the currently signed-in account (USER or ADMIN) to change only its own password. */
+    public synchronized void changeOwnPassword(char[] currentPassword, char[] newPassword) throws IOException {
+        if (session == null) throw new SecurityException("Cần đăng nhập để đổi mật khẩu.");
+        Account old = accounts.get(session);
+        if (old == null) throw new SecurityException("Phiên đăng nhập không hợp lệ.");
+        if (currentPassword == null || !MessageDigest.isEqual(old.hash, derive(currentPassword, old.salt, old.iterations))) {
+            throw new IllegalArgumentException("Mật khẩu hiện tại không đúng.");
+        }
+        validatePassword(newPassword);
+        Account changed = makeAccount(old.name, old.role, newPassword, old.employeeId);
+        Map<String, Account> next = new LinkedHashMap<>(accounts);
+        next.put(old.name, changed);
+        persist(next);
+        accounts = next;
+    }
+
+    /** Update role and linked employeeId; admins cannot modify another user's password. */
     public synchronized void update(String username, char[] password, Role role) throws IOException {
         String key = username == null ? null : username.trim();
         Account old = key == null ? null : accounts.get(key);
         update(username, password, role, old == null ? null : old.employeeId);
     }
-    /** Update role, optional password, and optional linked employeeId. */
+    /** Update role and optional linked employeeId; password changes via admin update are forbidden. */
     public synchronized void update(String username, char[] password, Role role, String employeeId) throws IOException {
         requireAdmin(); Objects.requireNonNull(role);
+        if (password != null && password.length > 0) {
+            throw new SecurityException("Quản trị viên không có quyền đổi mật khẩu tài khoản khác; người dùng tự đổi mật khẩu của mình.");
+        }
         String key = username == null ? null : username.trim();
         Account old = key == null ? null : accounts.get(key);
         if (old == null) throw new IllegalArgumentException("Không tìm thấy tài khoản.");
         if (old.role == Role.ADMIN && role != Role.ADMIN && adminCount() == 1) throw new IllegalArgumentException("Phải giữ ít nhất một quản trị viên.");
         String emp = normalizeEmployeeId(employeeId);
-        Account changed;
-        if (password != null && password.length > 0) { validatePassword(password); changed=makeAccount(old.name,role,password,emp); }
-        else changed=new Account(old.name,role,old.salt,old.hash,old.iterations,emp);
+        Account changed = new Account(old.name, role, old.salt, old.hash, old.iterations, emp);
         Map<String,Account> next = new LinkedHashMap<>(accounts); next.put(old.name, changed);
         persist(next); accounts=next;
         if (old.name.equals(session) && role != Role.ADMIN) session=null;

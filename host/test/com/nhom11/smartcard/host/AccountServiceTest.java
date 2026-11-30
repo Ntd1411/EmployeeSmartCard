@@ -24,10 +24,19 @@ public final class AccountServiceTest {
         });
         check(true, "account and login panels construct in headless mode");
         try { s.delete("admin"); throw new AssertionError("last admin deleted"); } catch(IllegalArgumentException expected) { check(true,"last admin"); }
-        s.update(" user ","demo-pass-3".toCharArray(),AccountService.Role.USER);
+        try { s.update(" user ","demo-pass-3".toCharArray(),AccountService.Role.USER); throw new AssertionError("admin changed user password"); }
+        catch(SecurityException expected) { check(true,"admin forbidden from changing user password"); }
+        s.update(" user ",null,AccountService.Role.USER,"EMP-001");
+        s.logout();
+        try { s.changeOwnPassword("demo-pass-2".toCharArray(),"demo-pass-3".toCharArray()); throw new AssertionError("anonymous password change"); }
+        catch(SecurityException expected) { check(true,"anonymous password change denied"); }
+        check(s.login("user","demo-pass-2".toCharArray()) && !s.isAdmin(),"user login");
+        try { s.changeOwnPassword("wrong-pass".toCharArray(),"demo-pass-3".toCharArray()); throw new AssertionError("wrong current password"); }
+        catch(IllegalArgumentException expected) { check(true,"wrong current password rejected"); }
+        s.changeOwnPassword("demo-pass-2".toCharArray(),"demo-pass-3".toCharArray());
         s.logout(); check(!s.login("user","demo-pass-2".toCharArray()),"old password rejected");
-        check(s.login("user","demo-pass-3".toCharArray()) && !s.isAdmin(),"user login");
-        check("EMP-001".equals(s.currentEmployeeId()), "employee link preserved across password update");
+        check(s.login("user","demo-pass-3".toCharArray()) && !s.isAdmin(),"user login with new password");
+        check("EMP-001".equals(s.currentEmployeeId()), "employee link preserved across password change");
         try { s.listUsers(); throw new AssertionError("user listed accounts"); } catch(SecurityException expected) { check(true,"user denied"); }
         AccountService reload=new AccountService(file); check(reload.login("admin","demo-pass-1".toCharArray()),"reload");
         check("EMP-001".equals(reload.employeeIdOf("user")), "employee link persisted across reload");

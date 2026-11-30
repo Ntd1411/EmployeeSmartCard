@@ -39,6 +39,7 @@ public final class AccountPanel extends JPanel {
 
     private final JButton setup = new JButton("Tạo quản trị viên đầu tiên");
     private final JButton login = new JButton("Đăng nhập");
+    private final JButton changePass = new JButton("Đổi mật khẩu");
     private final JButton logout = new JButton("Đăng xuất");
     private final JButton add = new JButton("Tạo tài khoản");
     private final JButton edit = new JButton("Sửa tài khoản");
@@ -61,6 +62,7 @@ public final class AccountPanel extends JPanel {
         actions.add(sessionLabel);
         actions.add(setup);
         actions.add(login);
+        actions.add(changePass);
         actions.add(logout);
         actions.add(add);
         actions.add(edit);
@@ -83,6 +85,7 @@ public final class AccountPanel extends JPanel {
 
         setup.addActionListener(e -> credentials(true));
         login.addActionListener(e -> credentials(false));
+        changePass.addActionListener(e -> changeOwnPasswordDialog());
         logout.addActionListener(e -> {
             accounts.logout();
             refresh();
@@ -114,6 +117,7 @@ public final class AccountPanel extends JPanel {
                 : "Phiên hiện tại: " + user + (admin ? " (ADMIN)" : " (USER)"));
         setup.setVisible(accounts.needsSetup());
         login.setVisible(user == null && !accounts.needsSetup());
+        changePass.setVisible(user != null);
         logout.setVisible(user != null);
         add.setVisible(admin);
         edit.setVisible(admin);
@@ -183,6 +187,44 @@ public final class AccountPanel extends JPanel {
         }
     }
 
+    private void changeOwnPasswordDialog() {
+        if (accounts.currentUser() == null) {
+            showError(new SecurityException("Cần đăng nhập để đổi mật khẩu."));
+            return;
+        }
+        JPasswordField currentField = new JPasswordField();
+        JPasswordField nextField = new JPasswordField();
+        JPasswordField confirmField = new JPasswordField();
+        JPanel p = new JPanel(new GridLayout(0, 2, 6, 6));
+        p.add(new JLabel("Mật khẩu hiện tại:"));
+        p.add(currentField);
+        p.add(new JLabel("Mật khẩu mới (8–128 ký tự):"));
+        p.add(nextField);
+        p.add(new JLabel("Xác nhận mật khẩu mới:"));
+        p.add(confirmField);
+        if (JOptionPane.showConfirmDialog(this, p, "Đổi mật khẩu cá nhân",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        char[] current = currentField.getPassword();
+        char[] next = nextField.getPassword();
+        char[] confirm = confirmField.getPassword();
+        try {
+            if (!Arrays.equals(next, confirm)) {
+                throw new IllegalArgumentException("Mật khẩu xác nhận không khớp.");
+            }
+            accounts.changeOwnPassword(current, next);
+            JOptionPane.showMessageDialog(this, "Đã đổi mật khẩu thành công.");
+        } catch (Exception ex) {
+            showError(ex);
+        } finally {
+            Arrays.fill(current, '\0');
+            Arrays.fill(next, '\0');
+            Arrays.fill(confirm, '\0');
+            currentField.setText("");
+            nextField.setText("");
+            confirmField.setText("");
+        }
+    }
+
     private void editAccount(boolean isEdit) {
         try {
             accounts.requireAdmin();
@@ -224,20 +266,22 @@ public final class AccountPanel extends JPanel {
         JPanel p = new JPanel(new GridLayout(0, 2, 6, 6));
         p.add(new JLabel("Tài khoản:"));
         p.add(name);
-        p.add(new JLabel(isEdit ? "Mật khẩu mới (để trống nếu giữ):" : "Mật khẩu:"));
-        p.add(pass);
+        if (!isEdit) {
+            p.add(new JLabel("Mật khẩu khởi tạo:"));
+            p.add(pass);
+        }
         p.add(new JLabel("Vai trò:"));
         p.add(role);
         p.add(new JLabel("Gắn nhân viên (dùng cho USER):"));
         p.add(empCombo);
-        if (JOptionPane.showConfirmDialog(this, p, isEdit ? "Sửa tài khoản" : "Tạo tài khoản",
+        if (JOptionPane.showConfirmDialog(this, p, isEdit ? "Sửa thông tin tài khoản" : "Tạo tài khoản",
                 JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
         char[] password = pass.getPassword();
         EmployeeLinkOption selectedEmp = (EmployeeLinkOption) empCombo.getSelectedItem();
         String empId = selectedEmp == null ? null : selectedEmp.employeeId;
         try {
             if (isEdit) {
-                accounts.update(name.getText(), password, (AccountService.Role) role.getSelectedItem(), empId);
+                accounts.update(name.getText(), null, (AccountService.Role) role.getSelectedItem(), empId);
             } else {
                 accounts.create(name.getText(), password, (AccountService.Role) role.getSelectedItem(), empId);
             }
