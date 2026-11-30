@@ -64,6 +64,14 @@ public final class AccountService {
     }
     public synchronized boolean isAdmin() { return session != null && accounts.containsKey(session) && accounts.get(session).role == Role.ADMIN; }
     public synchronized void requireAdmin() { if (!isAdmin()) throw new SecurityException("Cần đăng nhập tài khoản quản trị."); }
+    private void requireAdminPassword(char[] adminPassword) {
+        requireAdmin();
+        Account actor = accounts.get(session);
+        if (actor == null || adminPassword == null || adminPassword.length == 0
+                || !MessageDigest.isEqual(actor.hash, derive(adminPassword, actor.salt, actor.iterations))) {
+            throw new SecurityException("Cần xác nhận đúng mật khẩu quản trị viên hiện tại cho thao tác tài khoản ADMIN.");
+        }
+    }
     public synchronized List<String> listUsers() {
         requireAdmin(); List<String> result = new ArrayList<>();
         for (Account a : accounts.values()) result.add(a.name + "\t" + a.role.name());
@@ -76,10 +84,15 @@ public final class AccountService {
         return a == null ? null : a.employeeId;
     }
     public synchronized void create(String username, char[] password, Role role) throws IOException {
-        create(username, password, role, null);
+        create(username, password, role, null, null);
     }
     public synchronized void create(String username, char[] password, Role role, String employeeId) throws IOException {
+        create(username, password, role, employeeId, null);
+    }
+    /** Creating an ADMIN account requires step-up re-authentication with the current admin's password. */
+    public synchronized void create(String username, char[] password, Role role, String employeeId, char[] adminConfirmPassword) throws IOException {
         requireAdmin(); String name = validateName(username); validatePassword(password); Objects.requireNonNull(role);
+        if (role == Role.ADMIN) requireAdminPassword(adminConfirmPassword);
         String emp = normalizeEmployeeId(employeeId);
         if (accounts.containsKey(name)) throw new IllegalArgumentException("Tài khoản đã tồn tại.");
         Map<String,Account> next = new LinkedHashMap<>(accounts); next.put(name, makeAccount(name, role, password, emp));
@@ -105,10 +118,13 @@ public final class AccountService {
     public synchronized void update(String username, char[] password, Role role) throws IOException {
         String key = username == null ? null : username.trim();
         Account old = key == null ? null : accounts.get(key);
-        update(username, password, role, old == null ? null : old.employeeId);
+        update(username, password, role, old == null ? null : old.employeeId, null);
     }
-    /** Update role and optional linked employeeId; password changes via admin update are forbidden. */
     public synchronized void update(String username, char[] password, Role role, String employeeId) throws IOException {
+        update(username, password, role, employeeId, null);
+    }
+    /** Update role and optional linked employeeId; promoting to or demoting from ADMIN requires admin password confirmation. */
+    public synchronized void update(String username, char[] password, Role role, String employeeId, char[] adminConfirmPassword) throws IOException {
         requireAdmin(); Objects.requireNonNull(role);
         if (password != null && password.length > 0) {
             throw new SecurityException("Quản trị viên không có quyền đổi mật khẩu tài khoản khác; người dùng tự đổi mật khẩu của mình.");
@@ -116,6 +132,9 @@ public final class AccountService {
         String key = username == null ? null : username.trim();
         Account old = key == null ? null : accounts.get(key);
         if (old == null) throw new IllegalArgumentException("Không tìm thấy tài khoản.");
+        if (old.role != role && (old.role == Role.ADMIN || role == Role.ADMIN)) {
+            requireAdminPassword(adminConfirmPassword);
+        }
         if (old.role == Role.ADMIN && role != Role.ADMIN && adminCount() == 1) throw new IllegalArgumentException("Phải giữ ít nhất một quản trị viên.");
         String emp = normalizeEmployeeId(employeeId);
         Account changed = new Account(old.name, role, old.salt, old.hash, old.iterations, emp);
@@ -124,10 +143,15 @@ public final class AccountService {
         if (old.name.equals(session) && role != Role.ADMIN) session=null;
     }
     public synchronized void delete(String username) throws IOException {
+        delete(username, null);
+    }
+    /** Deleting any ADMIN account requires step-up re-authentication with the current admin's password. */
+    public synchronized void delete(String username, char[] adminConfirmPassword) throws IOException {
         requireAdmin();
         String key = username == null ? null : username.trim();
         Account old = key == null ? null : accounts.get(key);
         if (old == null) throw new IllegalArgumentException("Không tìm thấy tài khoản.");
+        if (old.role == Role.ADMIN) requireAdminPassword(adminConfirmPassword);
         if (old.role == Role.ADMIN && adminCount() == 1) throw new IllegalArgumentException("Phải giữ ít nhất một quản trị viên.");
         Map<String,Account> next = new LinkedHashMap<>(accounts); next.remove(old.name);
         persist(next); accounts=next; if (old.name.equals(session)) session=null;

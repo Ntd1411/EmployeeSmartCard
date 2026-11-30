@@ -23,7 +23,18 @@ public final class AccountServiceTest {
             new com.nhom11.smartcard.host.ui.LoginPanel(s, () -> {});
         });
         check(true, "account and login panels construct in headless mode");
-        try { s.delete("admin"); throw new AssertionError("last admin deleted"); } catch(IllegalArgumentException expected) { check(true,"last admin"); }
+        try { s.delete("admin"); throw new AssertionError("admin deleted without re-auth"); } catch(SecurityException expected) { check(true,"delete admin requires re-auth"); }
+        try { s.delete("admin", "demo-pass-1".toCharArray()); throw new AssertionError("last admin deleted"); } catch(IllegalArgumentException expected) { check(true,"last admin"); }
+        try { s.create("admin2","demo-pass-9".toCharArray(),AccountService.Role.ADMIN); throw new AssertionError("admin created without re-auth"); }
+        catch(SecurityException expected) { check(true,"create admin requires re-auth"); }
+        try { s.create("admin2","demo-pass-9".toCharArray(),AccountService.Role.ADMIN,null,"wrong-admin".toCharArray()); throw new AssertionError("admin created with wrong re-auth"); }
+        catch(SecurityException expected) { check(true,"create admin rejects wrong password"); }
+        s.create("admin2","demo-pass-9".toCharArray(),AccountService.Role.ADMIN,null,"demo-pass-1".toCharArray());
+        try { s.delete("admin2","wrong-admin".toCharArray()); throw new AssertionError("admin deleted with wrong re-auth"); }
+        catch(SecurityException expected) { check(true,"delete admin rejects wrong password"); }
+        s.delete("admin2","demo-pass-1".toCharArray());
+        try { s.update(" user ",null,AccountService.Role.ADMIN,"EMP-001"); throw new AssertionError("promoted to admin without re-auth"); }
+        catch(SecurityException expected) { check(true,"promote to admin requires re-auth"); }
         try { s.update(" user ","demo-pass-3".toCharArray(),AccountService.Role.USER); throw new AssertionError("admin changed user password"); }
         catch(SecurityException expected) { check(true,"admin forbidden from changing user password"); }
         s.update(" user ",null,AccountService.Role.USER,"EMP-001");

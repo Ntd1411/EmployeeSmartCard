@@ -96,15 +96,24 @@ public final class AccountPanel extends JPanel {
         delete.addActionListener(e -> {
             int row = table.getSelectedRow();
             if (row < 0) return;
-            String name = (String) model.getValueAt(table.convertRowIndexToModel(row), 0);
+            int modelRow = table.convertRowIndexToModel(row);
+            String name = (String) model.getValueAt(modelRow, 0);
+            AccountService.Role targetRole = AccountService.Role.valueOf((String) model.getValueAt(modelRow, 1));
             if (JOptionPane.showConfirmDialog(this, "Xóa tài khoản " + name + "?", "Xác nhận",
                     JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+            char[] adminConfirm = null;
             try {
-                accounts.delete(name);
+                if (targetRole == AccountService.Role.ADMIN) {
+                    adminConfirm = promptAdminPassword("Xác nhận mật khẩu quản trị viên hiện tại để xóa tài khoản ADMIN '" + name + "':");
+                    if (adminConfirm == null) return;
+                }
+                accounts.delete(name, adminConfirm);
                 refresh();
                 onSessionChanged.run();
             } catch (Exception ex) {
                 showError(ex);
+            } finally {
+                if (adminConfirm != null) Arrays.fill(adminConfirm, '\0');
             }
         });
         refresh();
@@ -277,13 +286,28 @@ public final class AccountPanel extends JPanel {
         if (JOptionPane.showConfirmDialog(this, p, isEdit ? "Sửa thông tin tài khoản" : "Tạo tài khoản",
                 JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
         char[] password = pass.getPassword();
+        AccountService.Role targetRole = (AccountService.Role) role.getSelectedItem();
+        AccountService.Role previousRole = isEdit
+                ? AccountService.Role.valueOf((String) model.getValueAt(table.convertRowIndexToModel(row), 1))
+                : null;
         EmployeeLinkOption selectedEmp = (EmployeeLinkOption) empCombo.getSelectedItem();
         String empId = selectedEmp == null ? null : selectedEmp.employeeId;
+        char[] adminConfirm = null;
         try {
+            boolean needsStepUp = (!isEdit && targetRole == AccountService.Role.ADMIN)
+                    || (isEdit && previousRole != targetRole
+                            && (previousRole == AccountService.Role.ADMIN || targetRole == AccountService.Role.ADMIN));
+            if (needsStepUp) {
+                String promptText = !isEdit
+                        ? "Nhập mật khẩu quản trị viên hiện tại để tạo tài khoản ADMIN mới:"
+                        : "Nhập mật khẩu quản trị viên hiện tại để thay đổi quyền ADMIN cho '" + name.getText().trim() + "':";
+                adminConfirm = promptAdminPassword(promptText);
+                if (adminConfirm == null) return;
+            }
             if (isEdit) {
-                accounts.update(name.getText(), null, (AccountService.Role) role.getSelectedItem(), empId);
+                accounts.update(name.getText(), null, targetRole, empId, adminConfirm);
             } else {
-                accounts.create(name.getText(), password, (AccountService.Role) role.getSelectedItem(), empId);
+                accounts.create(name.getText(), password, targetRole, empId, adminConfirm);
             }
             refresh();
             onSessionChanged.run();
@@ -292,7 +316,22 @@ public final class AccountPanel extends JPanel {
         } finally {
             Arrays.fill(password, '\0');
             pass.setText("");
+            if (adminConfirm != null) Arrays.fill(adminConfirm, '\0');
         }
+    }
+
+    private char[] promptAdminPassword(String message) {
+        JPasswordField confirmField = new JPasswordField();
+        JPanel panel = new JPanel(new GridLayout(0, 1, 4, 6));
+        panel.add(new JLabel(message));
+        panel.add(confirmField);
+        if (JOptionPane.showConfirmDialog(this, panel, "Xác thực quản trị viên",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            return null;
+        }
+        char[] result = confirmField.getPassword();
+        confirmField.setText("");
+        return result;
     }
 
     private void showError(Exception ex) {
