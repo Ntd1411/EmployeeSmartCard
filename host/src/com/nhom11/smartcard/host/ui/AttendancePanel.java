@@ -216,6 +216,7 @@ public class AttendancePanel extends JPanel {
             allowOrphanCheckbox.setSelected(false);
             timestampField.setEnabled(false);
         }
+        UiTheme.setNeutralBanner(statusBanner, "Chọn thẻ ảo và nhấn Vào ca / Ra ca để chấm công.");
         refreshData();
     }
 

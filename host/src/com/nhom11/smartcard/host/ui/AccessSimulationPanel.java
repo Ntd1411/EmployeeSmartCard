@@ -137,6 +137,12 @@ public class AccessSimulationPanel extends JPanel {
         if (!admin) {
             attemptTimeField.setText(LocalDateTime.now().format(UiTheme.DATE_TIME_FMT));
         }
+        if (!admin && employeeId == null) {
+            UiTheme.setBanner(decisionBanner, false,
+                    "Tài khoản chưa gắn mã nhân viên — liên hệ quản trị viên để gán trong tab Tài khoản.");
+        } else {
+            UiTheme.setNeutralBanner(decisionBanner, "Chọn thẻ, khu vực, thời điểm và nhấn Kiểm tra ra vào.");
+        }
         refreshData();
     }
 
