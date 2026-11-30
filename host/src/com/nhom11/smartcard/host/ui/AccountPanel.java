@@ -1,8 +1,11 @@
 package com.nhom11.smartcard.host.ui;
 
 import com.nhom11.smartcard.host.model.Employee;
+import com.nhom11.smartcard.host.model.VirtualCard;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
+import com.nhom11.smartcard.host.provider.VirtualCardProvider;
 import com.nhom11.smartcard.host.service.AccountService;
+import com.nhom11.smartcard.host.service.CardPhotoService;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -24,6 +27,8 @@ import javax.swing.table.DefaultTableModel;
 public final class AccountPanel extends JPanel {
     private final AccountService accounts;
     private final EmployeeProvider employees;
+    private final VirtualCardProvider cards;
+    private final CardPhotoService photoService;
     private final Runnable onSessionChanged;
 
     private final JLabel sessionLabel = new JLabel();
@@ -37,6 +42,11 @@ public final class AccountPanel extends JPanel {
     private final JLabel profilePlaceholderLabel = new JLabel(
             "Hồ sơ nhân viên cá nhân (US05 — thêm/sửa thông tin chi tiết) sẽ được tích hợp tại tab này.");
 
+    private final JPanel photoSection = new JPanel(new BorderLayout(6, 6));
+    private final JPanel adminCardPickerRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+    private final JComboBox<CardPhotoOption> adminCardCombo = new JComboBox<>();
+    private final EmployeePhotoWidget photoWidget;
+
     private final JButton setup = new JButton("Tạo quản trị viên đầu tiên");
     private final JButton login = new JButton("Đăng nhập");
     private final JButton changePass = new JButton("Đổi mật khẩu");
@@ -46,13 +56,26 @@ public final class AccountPanel extends JPanel {
     private final JButton delete = new JButton("Xóa tài khoản");
 
     public AccountPanel(AccountService accounts, Runnable onSessionChanged) {
-        this(accounts, null, onSessionChanged);
+        this(accounts, null, null, null, () -> { }, onSessionChanged);
     }
 
     public AccountPanel(AccountService accounts, EmployeeProvider employees, Runnable onSessionChanged) {
+        this(accounts, employees, null, null, () -> { }, onSessionChanged);
+    }
+
+    public AccountPanel(
+            AccountService accounts,
+            EmployeeProvider employees,
+            VirtualCardProvider cards,
+            CardPhotoService photoService,
+            Runnable onGatewayActivity,
+            Runnable onSessionChanged) {
         this.accounts = accounts;
         this.employees = employees;
+        this.cards = cards;
+        this.photoService = photoService;
         this.onSessionChanged = onSessionChanged;
+        this.photoWidget = photoService != null ? new EmployeePhotoWidget(photoService, onGatewayActivity) : null;
 
         setLayout(new BorderLayout(8, 8));
         setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
@@ -76,9 +99,25 @@ public final class AccountPanel extends JPanel {
         UiTheme.styleTable(table);
         tableScroll.setBorder(BorderFactory.createTitledBorder("Danh sách tài khoản hệ thống (chỉ Quản trị viên)"));
 
+        if (photoWidget != null) {
+            adminCardPickerRow.add(new JLabel("Chọn thẻ để xem / nạp ảnh:"));
+            adminCardCombo.addActionListener(e -> {
+                if (accounts.isAdmin()) {
+                    CardPhotoOption opt = (CardPhotoOption) adminCardCombo.getSelectedItem();
+                    photoWidget.setTargetCard(opt == null ? null : opt.cardId, true);
+                }
+            });
+            adminCardPickerRow.add(adminCardCombo);
+            photoSection.add(adminCardPickerRow, BorderLayout.NORTH);
+            photoSection.add(photoWidget, BorderLayout.CENTER);
+        }
+
         JPanel center = new JPanel(new BorderLayout(8, 8));
         center.add(userProfileCard, BorderLayout.NORTH);
         center.add(tableScroll, BorderLayout.CENTER);
+        if (photoWidget != null) {
+            center.add(photoSection, BorderLayout.SOUTH);
+        }
 
         add(actions, BorderLayout.NORTH);
         add(center, BorderLayout.CENTER);
@@ -148,8 +187,50 @@ public final class AccountPanel extends JPanel {
                 model.addRow(new Object[] { p[0], p[1], empId == null ? "-" : formatEmployee(empId) });
             }
         }
+        refreshPhotoSection(user, admin);
         revalidate();
         repaint();
+    }
+
+    private void refreshPhotoSection(String user, boolean admin) {
+        if (photoWidget == null) {
+            return;
+        }
+        photoSection.setVisible(user != null);
+        if (user == null) {
+            photoWidget.setTargetCard(null, false);
+            return;
+        }
+        adminCardPickerRow.setVisible(admin);
+        if (admin) {
+            String prevCard = adminCardCombo.getSelectedItem() instanceof CardPhotoOption
+                    ? ((CardPhotoOption) adminCardCombo.getSelectedItem()).cardId
+                    : null;
+            adminCardCombo.removeAllItems();
+            if (cards != null) {
+                for (VirtualCard vc : cards.findAll()) {
+                    String empName = employees == null ? vc.getEmployeeId()
+                            : employees.findById(vc.getEmployeeId()).map(Employee::getFullName).orElse(vc.getEmployeeId());
+                    adminCardCombo.addItem(new CardPhotoOption(
+                            vc.getCardId(),
+                            vc.getCardId() + " — " + empName + " [" + vc.getStatus() + "]"));
+                }
+            }
+            if (prevCard != null) {
+                for (int i = 0; i < adminCardCombo.getItemCount(); i++) {
+                    if (prevCard.equals(adminCardCombo.getItemAt(i).cardId)) {
+                        adminCardCombo.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            }
+            CardPhotoOption selected = (CardPhotoOption) adminCardCombo.getSelectedItem();
+            photoWidget.setTargetCard(selected == null ? null : selected.cardId, true);
+        } else {
+            String empId = accounts.currentEmployeeId();
+            String ownCardId = photoService.findCardIdForEmployee(empId).orElse(null);
+            photoWidget.setTargetCard(ownCardId, false);
+        }
     }
 
     private String formatEmployee(String empId) {
@@ -344,6 +425,21 @@ public final class AccountPanel extends JPanel {
 
         EmployeeLinkOption(String employeeId, String label) {
             this.employeeId = employeeId;
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    private static final class CardPhotoOption {
+        final String cardId;
+        final String label;
+
+        CardPhotoOption(String cardId, String label) {
+            this.cardId = cardId;
             this.label = label;
         }
 

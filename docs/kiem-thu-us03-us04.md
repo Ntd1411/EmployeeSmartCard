@@ -138,6 +138,6 @@ Chạy Host App (`MainApp`) ở chế độ mặc định **Thẻ ảo nội b�
 
 ---
 
-## 4. Ảnh 16 KiB (trạng thái hiện tại)
+## 4. Ảnh 16 KiB (đã tích hợp sẵn sàng cho US05/US07)
 
-Chưa có tab ảnh hay giao diện cấp thẻ trong nhánh này. Đã chuẩn bị độc lập bộ giảm kích thước/nén JPEG tối đa 16.384 byte ([PhotoPreparation.java](../host/src/com/nhom11/smartcard/host/service/PhotoPreparation.java)) và giao thức thử round-trip ([PhotoTransfer.java](../host/src/com/nhom11/smartcard/host/provider/PhotoTransfer.java)); chưa nối giao diện, applet hoặc US07, chưa có mã hóa AES. Nhánh `feat/photo-card` được giữ nguyên để đối chiếu khi tích hợp US07/US05.
+Đã tích hợp đầy đủ ảnh 16 KiB (5 lệnh APDU `0x10`–`0x14` trong `EmployeeCardApplet`, `CardPhotoService`, widget `EmployeePhotoWidget` gắn sẵn ở tab `US04 · Tài khoản`, cùng `CardPhotoServiceTest` 9/9 pass và xác minh trực tiếp trên `jcsw.exe`). Xem chi tiết API cho Nhi và giới hạn đồng bộ khi cài mới `jcsl` tại [tich-hop-anh-us05.md](tich-hop-anh-us05.md). Chưa có mã hóa AES (phạm vi US09).

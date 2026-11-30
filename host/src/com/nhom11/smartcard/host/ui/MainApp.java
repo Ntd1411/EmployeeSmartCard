@@ -13,6 +13,7 @@ import com.nhom11.smartcard.host.repository.FileAccessLogRepository;
 import com.nhom11.smartcard.host.repository.FileAttendanceRepository;
 import com.nhom11.smartcard.host.service.AccessControlService;
 import com.nhom11.smartcard.host.service.CardLifecycleService;
+import com.nhom11.smartcard.host.service.CardPhotoService;
 import com.nhom11.smartcard.host.service.AccountService;
 import com.nhom11.smartcard.host.service.AttendanceService;
 import com.nhom11.smartcard.host.service.AttendanceStatisticsService;
@@ -107,6 +108,9 @@ public class MainApp {
                     "Lỗi dữ liệu quyền", JOptionPane.ERROR_MESSAGE);
             return;
         }
+
+        CardPhotoService cardPhotoService = new CardPhotoService(
+                dataDir.resolve("photos"), cardProvider, accountService::requireAdmin, apduGateway);
 
         AttendanceService attendanceService = new AttendanceService(
                 employeeProvider, cardProvider, attendanceRepo, switchableGateway);
@@ -578,7 +582,8 @@ public class MainApp {
             rootLayout.show(rootContainer, "WORKSPACE");
         };
 
-        accountPanelRef[0] = new AccountPanel(accountService, employeeProvider, applySessionView);
+        accountPanelRef[0] = new AccountPanel(
+                accountService, employeeProvider, cardProvider, cardPhotoService, updateSimulatorTrace, applySessionView);
         loginPanelRef[0] = new LoginPanel(accountService, applySessionView);
 
         tabs.addChangeListener(e -> {

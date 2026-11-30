@@ -1,6 +1,6 @@
 # Kế hoạch triển khai US03–US04 và tích hợp ảnh
 
-**Người phụ trách:** Vũ Quốc An · **Nhánh:** `feat/card-lifecycle-auth` · **Trạng thái:** Hoàn thành US03–US04 & đồng bộ `jcsl` (đã mở PR #3 chờ merge); phần ảnh 16 KiB đã chuẩn bị độc lập, chờ tích hợp US07/US05
+**Người phụ trách:** Vũ Quốc An · **Nhánh:** `feat/card-lifecycle-auth` (đã merge PR #3) & `feat/photo-integration` · **Trạng thái:** Hoàn thành US03–US04 & tích hợp ảnh 16 KiB sẵn sàng cho US05/US07
 
 ## 1. Mục tiêu và phạm vi
 
