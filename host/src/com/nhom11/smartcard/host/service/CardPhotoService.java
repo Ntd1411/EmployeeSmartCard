@@ -1,5 +1,6 @@
 package com.nhom11.smartcard.host.service;
 
+import com.nhom11.smartcard.host.db.SqliteVirtualCardProvider;
 import com.nhom11.smartcard.host.model.CardStatus;
 import com.nhom11.smartcard.host.model.VirtualCard;
 import com.nhom11.smartcard.host.provider.ApduSimulatorCardGateway;
@@ -33,6 +34,7 @@ public final class CardPhotoService {
     }
 
     private final Path photoDir;
+    private final SqliteVirtualCardProvider sqliteCards;
     private final VirtualCardProvider cards;
     private final Runnable requireAdmin;
     private final ApduSimulatorCardGateway simulatorGateway;
@@ -47,7 +49,20 @@ public final class CardPhotoService {
             Runnable requireAdmin,
             ApduSimulatorCardGateway simulatorGateway) {
         this.photoDir = Objects.requireNonNull(photoDir, "photoDir").toAbsolutePath();
+        this.sqliteCards = null;
         this.cards = Objects.requireNonNull(cards, "cards");
+        this.requireAdmin = Objects.requireNonNull(requireAdmin, "requireAdmin");
+        this.simulatorGateway = simulatorGateway;
+    }
+
+    /** SQLite-backed photo service storing <= 16 KiB JPEG bytes in virtual_cards.photo_blob. */
+    public CardPhotoService(
+            SqliteVirtualCardProvider sqliteCards,
+            Runnable requireAdmin,
+            ApduSimulatorCardGateway simulatorGateway) {
+        this.photoDir = null;
+        this.sqliteCards = Objects.requireNonNull(sqliteCards, "sqliteCards");
+        this.cards = sqliteCards;
         this.requireAdmin = Objects.requireNonNull(requireAdmin, "requireAdmin");
         this.simulatorGateway = simulatorGateway;
     }
@@ -108,12 +123,16 @@ public final class CardPhotoService {
         return loadHostPhoto(normalized);
     }
 
-    /** Reads the photo stored locally on host (without querying jcsl). */
+    /** Reads the photo stored locally on host (SQLite BLOB or file store, without querying jcsl). */
     public synchronized Optional<byte[]> loadHostPhoto(String cardId) throws IOException {
         if (cardId == null || cardId.isBlank()) {
             return Optional.empty();
         }
-        Path file = resolvePhotoFile(cardId.trim());
+        String normalized = cardId.trim();
+        if (sqliteCards != null) {
+            return sqliteCards.loadPhotoBlob(normalized);
+        }
+        Path file = resolvePhotoFile(normalized);
         if (Files.notExists(file)) {
             return Optional.empty();
         }
@@ -173,6 +192,10 @@ public final class CardPhotoService {
     }
 
     private void persistFile(String cardId, byte[] bytes) throws IOException {
+        if (sqliteCards != null) {
+            sqliteCards.savePhotoBlob(cardId, bytes);
+            return;
+        }
         Files.createDirectories(photoDir);
         Path target = resolvePhotoFile(cardId);
         Path tmp = Files.createTempFile(photoDir, "photo-", ".tmp");

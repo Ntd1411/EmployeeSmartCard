@@ -5,7 +5,7 @@ import com.nhom11.smartcard.host.model.Area;
 import com.nhom11.smartcard.host.model.Employee;
 import com.nhom11.smartcard.host.model.TemporaryGrant;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
-import com.nhom11.smartcard.host.provider.FileAccessPolicyProvider;
+import com.nhom11.smartcard.host.provider.ManageableAccessPolicyProvider;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
@@ -28,7 +28,7 @@ import javax.swing.table.DefaultTableModel;
 public final class AccessPolicyPanel extends JPanel {
     public enum Mode { BOTH, RULES_ONLY, GRANTS_ONLY }
 
-    private final FileAccessPolicyProvider policies;
+    private final ManageableAccessPolicyProvider policies;
     private final EmployeeProvider employees;
     private final Runnable afterChange;
     private final DefaultTableModel ruleModel = UiTheme.readOnlyTableModel(
@@ -40,11 +40,11 @@ public final class AccessPolicyPanel extends JPanel {
     private List<AccessRule> visibleRules;
     private List<TemporaryGrant> visibleGrants;
 
-    public AccessPolicyPanel(FileAccessPolicyProvider policies, EmployeeProvider employees, Runnable afterChange) {
+    public AccessPolicyPanel(ManageableAccessPolicyProvider policies, EmployeeProvider employees, Runnable afterChange) {
         this(policies, employees, afterChange, Mode.BOTH);
     }
 
-    public AccessPolicyPanel(FileAccessPolicyProvider policies, EmployeeProvider employees,
+    public AccessPolicyPanel(ManageableAccessPolicyProvider policies, EmployeeProvider employees,
             Runnable afterChange, Mode mode) {
         super(new BorderLayout(4, 4));
         this.policies = policies;

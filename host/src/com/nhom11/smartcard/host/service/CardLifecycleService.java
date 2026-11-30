@@ -1,5 +1,6 @@
 package com.nhom11.smartcard.host.service;
 
+import com.nhom11.smartcard.host.db.SqliteVirtualCardProvider;
 import com.nhom11.smartcard.host.model.CardStatus;
 import com.nhom11.smartcard.host.model.VirtualCard;
 import com.nhom11.smartcard.host.provider.VirtualCardProvider;
@@ -19,6 +20,7 @@ import java.util.Objects;
 public final class CardLifecycleService {
     private static final String HEADER = "EMPLOYEE_CARD_LIFECYCLE_V1";
     private final Path file;
+    private final SqliteVirtualCardProvider sqliteCards;
     private final VirtualCardProvider cards;
     private final Runnable requireAdmin;
     private Map<String, CardStatus> saved;
@@ -26,10 +28,23 @@ public final class CardLifecycleService {
     /** A damaged file fails closed and is never silently overwritten. */
     public CardLifecycleService(Path file, VirtualCardProvider cards, Runnable requireAdmin) throws IOException {
         this.file = Objects.requireNonNull(file).toAbsolutePath();
+        this.sqliteCards = null;
         this.cards = Objects.requireNonNull(cards);
         this.requireAdmin = Objects.requireNonNull(requireAdmin);
         this.saved = Files.exists(this.file) ? read() : new LinkedHashMap<>();
         applySavedStates();
+    }
+
+    /** SQLite-backed lifecycle service persisting status directly into virtual_cards table. */
+    public CardLifecycleService(SqliteVirtualCardProvider sqliteCards, Runnable requireAdmin) {
+        this.file = null;
+        this.sqliteCards = Objects.requireNonNull(sqliteCards, "sqliteCards");
+        this.cards = sqliteCards;
+        this.requireAdmin = Objects.requireNonNull(requireAdmin, "requireAdmin");
+        this.saved = new LinkedHashMap<>();
+        for (VirtualCard vc : sqliteCards.findAll()) {
+            this.saved.put(vc.getCardId(), vc.getStatus());
+        }
     }
 
     /** Reapply durable status after a demo catalog is reloaded. */
@@ -75,7 +90,11 @@ public final class CardLifecycleService {
         }
         Map<String, CardStatus> next = new LinkedHashMap<>(saved);
         next.put(card.getCardId(), target);
-        persist(next);
+        if (sqliteCards != null) {
+            sqliteCards.updateStatus(card.getCardId(), target, target == CardStatus.ACTIVE && card.isPinVerified());
+        } else {
+            persist(next);
+        }
         saved = next;
         card.setStatus(target);
         if (target != CardStatus.ACTIVE) card.setPinVerified(false);

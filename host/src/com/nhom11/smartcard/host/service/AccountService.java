@@ -1,5 +1,6 @@
 package com.nhom11.smartcard.host.service;
 
+import com.nhom11.smartcard.host.db.SqliteDatabase;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -9,6 +10,11 @@ import java.nio.file.StandardCopyOption;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
@@ -24,6 +30,7 @@ public final class AccountService {
     private static final String HEADER = "EMPLOYEE_ACCOUNTS_V1";
     private static final int ITERATIONS = 210_000;
     private final Path file;
+    private final SqliteDatabase db;
     private final SecureRandom random = new SecureRandom();
     private Map<String, Account> accounts;
     private String session;
@@ -38,9 +45,19 @@ public final class AccountService {
 
     public AccountService(Path file) throws IOException {
         this.file = Objects.requireNonNull(file).toAbsolutePath();
+        this.db = null;
         this.accounts = Files.exists(this.file) ? read() : new LinkedHashMap<>();
     }
-    public synchronized boolean needsSetup() { return accounts.isEmpty() && Files.notExists(file); }
+
+    public AccountService(SqliteDatabase db) throws IOException {
+        this.db = Objects.requireNonNull(db, "db");
+        this.file = null;
+        this.accounts = readFromDb();
+    }
+
+    public synchronized boolean needsSetup() {
+        return db != null ? accounts.isEmpty() : (accounts.isEmpty() && Files.notExists(file));
+    }
     public synchronized void setup(String username, char[] password) throws IOException {
         if (!needsSetup()) throw new IllegalStateException("Đã thiết lập tài khoản.");
         String name = validateName(username); validatePassword(password);
@@ -194,7 +211,62 @@ public final class AccountService {
         } catch(RuntimeException ex) { throw new IOException("Không đọc được file tài khoản; file không bị ghi đè: "+file,ex); }
         return result;
     }
+    private Map<String, Account> readFromDb() throws IOException {
+        Map<String, Account> result = new LinkedHashMap<>();
+        String sql = "SELECT username, role, iterations, salt_b64, hash_b64, employee_id FROM accounts ORDER BY username ASC";
+        try (Connection conn = db.openConnection(); PreparedStatement ps = conn.prepareStatement(sql);
+                ResultSet rs = ps.executeQuery()) {
+            while (rs.next()) {
+                String name = validateName(rs.getString("username"));
+                Role role = Role.valueOf(rs.getString("role"));
+                int iter = rs.getInt("iterations");
+                byte[] salt = Base64.getDecoder().decode(rs.getString("salt_b64"));
+                byte[] hash = Base64.getDecoder().decode(rs.getString("hash_b64"));
+                String empId = normalizeEmployeeId(rs.getString("employee_id"));
+                if (iter < 100_000 || iter > 2_000_000 || salt.length != 16 || hash.length != 32) {
+                    throw new IllegalArgumentException("record");
+                }
+                result.put(name, new Account(name, role, salt, hash, iter, empId));
+            }
+            if (!result.isEmpty() && result.values().stream().noneMatch(a -> a.role == Role.ADMIN)) {
+                throw new IllegalArgumentException("missing admin");
+            }
+        } catch (SQLException | RuntimeException ex) {
+            throw new IOException("Không đọc được bảng tài khoản trong SQLite: " + ex.getMessage(), ex);
+        }
+        return result;
+    }
+
     private void persist(Map<String,Account> values) throws IOException {
+        if (db != null) {
+            try (Connection conn = db.openConnection()) {
+                conn.setAutoCommit(false);
+                try {
+                    try (Statement st = conn.createStatement()) {
+                        st.executeUpdate("DELETE FROM accounts");
+                    }
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "INSERT INTO accounts(username, role, iterations, salt_b64, hash_b64, employee_id) VALUES (?, ?, ?, ?, ?, ?)")) {
+                        for (Account a : values.values()) {
+                            ps.setString(1, a.name);
+                            ps.setString(2, a.role.name());
+                            ps.setInt(3, a.iterations);
+                            ps.setString(4, Base64.getEncoder().encodeToString(a.salt));
+                            ps.setString(5, Base64.getEncoder().encodeToString(a.hash));
+                            ps.setString(6, a.employeeId);
+                            ps.executeUpdate();
+                        }
+                    }
+                    conn.commit();
+                } catch (SQLException ex) {
+                    conn.rollback();
+                    throw ex;
+                }
+            } catch (SQLException ex) {
+                throw new IOException("Không thể lưu tài khoản vào SQLite: " + ex.getMessage(), ex);
+            }
+            return;
+        }
         List<String> lines=new ArrayList<>(); lines.add(HEADER);
         for(Account a:values.values()) {
             String empEnc = a.employeeId == null ? "" : Base64.getEncoder().encodeToString(a.employeeId.getBytes(StandardCharsets.UTF_8));

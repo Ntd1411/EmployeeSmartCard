@@ -20,7 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 
 /** Persistent host-side demo policy store. Not a card security boundary. */
-public final class FileAccessPolicyProvider implements AccessPolicyProvider {
+public final class FileAccessPolicyProvider implements ManageableAccessPolicyProvider {
     private static final String HEADER = "EMPLOYEE_ACCESS_POLICY_V1";
     private final Path file;
     private final EmployeeProvider employees;
