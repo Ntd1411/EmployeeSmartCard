@@ -655,6 +655,51 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         }
     }
 
+    /**
+     * Writes a JPEG photo (1..16384 bytes) to the target card's applet instance on jcsl.
+     * Requires the card to be ACTIVE and PIN-verified.
+     */
+    public synchronized CardGatewayResult writeCardPhoto(String cardId, byte[] jpegBytes) {
+        if (!isConnected()) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
+        }
+        try {
+            ensureCardSelected(cardId, true);
+            PhotoTransfer.writePhoto(cmd -> {
+                ResponseAPDU resp = channel.transmit(cmd);
+                lastApduSummary = formatApduSummary(cmd.getCLA(), cmd.getINS(), cmd.getP1(), cmd.getP2(),
+                        null, resp.getSW(), null);
+                return resp;
+            }, jpegBytes);
+            lastApduSummary = "PHOTO WRITE " + jpegBytes.length + " bytes -> SW=9000";
+            return CardGatewayResult.ok("Đã ghi ảnh " + jpegBytes.length + " byte lên jcsl (SW=0x9000).");
+        } catch (Exception ex) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED,
+                    "Lỗi ghi ảnh lên jcsl: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Reads the committed JPEG photo from the target card's applet instance on jcsl.
+     * Returns empty when the card has no photo stored yet.
+     */
+    public synchronized Optional<byte[]> readCardPhoto(String cardId) {
+        ensureConnected();
+        try {
+            ensureCardSelected(cardId, true);
+            byte[] bytes = PhotoTransfer.readPhoto(cmd -> {
+                ResponseAPDU resp = channel.transmit(cmd);
+                lastApduSummary = formatApduSummary(cmd.getCLA(), cmd.getINS(), cmd.getP1(), cmd.getP2(),
+                        null, resp.getSW(), null);
+                return resp;
+            });
+            lastApduSummary = "PHOTO READ " + bytes.length + " bytes -> SW=9000";
+            return bytes.length == 0 ? Optional.empty() : Optional.of(bytes);
+        } catch (CardException ex) {
+            throw new IllegalStateException("Lỗi đọc ảnh từ jcsl: " + ex.getMessage(), ex);
+        }
+    }
+
     public synchronized CardChipStatus readCardStatus() {
         return readCardStatus(activeCardId);
     }
