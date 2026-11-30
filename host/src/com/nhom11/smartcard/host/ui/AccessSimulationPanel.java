@@ -12,6 +12,7 @@ import com.nhom11.smartcard.host.provider.CardGateway;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import com.nhom11.smartcard.host.provider.VirtualCardProvider;
 import com.nhom11.smartcard.host.service.AccessControlService;
+import com.nhom11.smartcard.host.service.CardLifecycleService;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -47,6 +48,8 @@ public class AccessSimulationPanel extends JPanel {
     private final Runnable onCardStateChanged;
     private final ApduSimulatorCardGateway simulatorGateway;
     private final Runnable onGatewayActivity;
+    private final CardLifecycleService lifecycle;
+    private final Runnable requireAdmin;
 
     private final JComboBox<SelectOption> cardCombo = new JComboBox<>();
     private final JComboBox<SelectOption> areaCombo = new JComboBox<>();
@@ -54,12 +57,17 @@ public class AccessSimulationPanel extends JPanel {
     private final JComboBox<CardStatus> quickStatusCombo = new JComboBox<>(CardStatus.values());
     private final JCheckBox quickPinBox = new JCheckBox("PIN đã xác thực");
     private final JCheckBox quickCryptoBox = new JCheckBox("AES/RSA hợp lệ");
+    private final JLabel quickControlLabel = new JLabel("Điều chỉnh thẻ mô phỏng:");
+    private final JPanel quickPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    private final JPanel timeButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
 
     private final JLabel decisionBanner = new JLabel("Chọn thẻ, khu vực, thời điểm và nhấn Kiểm tra ra vào.");
     private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
             "Mã log", "Mã thẻ", "Mã NV", "Khu vực", "Thời điểm", "Kết quả", "Mã lý do", "Quy tắc khớp", "Chi tiết");
 
     private boolean updatingControls = false;
+    private boolean adminScope = true;
+    private String restrictedEmployeeId = null;
 
     public AccessSimulationPanel(
             EmployeeProvider employeeProvider,
@@ -81,6 +89,17 @@ public class AccessSimulationPanel extends JPanel {
             Runnable onCardStateChanged,
             ApduSimulatorCardGateway simulatorGateway,
             Runnable onGatewayActivity) {
+        this(employeeProvider, cardProvider, policyProvider, accessControlService, securityCheckEnabled,
+                onCardStateChanged, simulatorGateway, onGatewayActivity, null, () -> { });
+    }
+
+    public AccessSimulationPanel(EmployeeProvider employeeProvider, VirtualCardProvider cardProvider,
+            AccessPolicyProvider policyProvider, AccessControlService accessControlService,
+            BooleanSupplier securityCheckEnabled, Runnable onCardStateChanged,
+            ApduSimulatorCardGateway simulatorGateway, Runnable onGatewayActivity,
+            CardLifecycleService lifecycle, Runnable requireAdmin) {
+        this.lifecycle = lifecycle;
+        this.requireAdmin = requireAdmin;
         this.employeeProvider = employeeProvider;
         this.cardProvider = cardProvider;
         this.policyProvider = policyProvider;
@@ -99,6 +118,31 @@ public class AccessSimulationPanel extends JPanel {
         UiTheme.setNeutralBanner(decisionBanner, "Chọn thẻ, khu vực, thời điểm và nhấn Kiểm tra ra vào.");
         add(decisionBanner, BorderLayout.SOUTH);
 
+        refreshData();
+    }
+
+    /** The host hides simulation state controls from non-admin sessions. */
+    public void setAdminAccess(boolean admin) {
+        quickControlLabel.setVisible(admin);
+        quickPanel.setVisible(admin);
+        timeButtons.setVisible(admin);
+        attemptTimeField.setEditable(admin);
+    }
+
+    /** Restricts card list, logs, and simulation controls when logged in as a regular USER. */
+    public void setScope(boolean admin, String employeeId) {
+        this.adminScope = admin;
+        this.restrictedEmployeeId = admin ? null : employeeId;
+        setAdminAccess(admin);
+        if (!admin) {
+            attemptTimeField.setText(LocalDateTime.now().format(UiTheme.DATE_TIME_FMT));
+        }
+        if (!admin && employeeId == null) {
+            UiTheme.setBanner(decisionBanner, false,
+                    "Tài khoản chưa gắn mã nhân viên — liên hệ quản trị viên để gán trong tab Tài khoản.");
+        } else {
+            UiTheme.setNeutralBanner(decisionBanner, "Chọn thẻ, khu vực, thời điểm và nhấn Kiểm tra ra vào.");
+        }
         refreshData();
     }
 
@@ -148,7 +192,6 @@ public class AccessSimulationPanel extends JPanel {
         JButton pastBtn = new JButton("-3 ngày (quá khứ)");
         pastBtn.addActionListener(e -> setAttemptTimeOffset(-3));
 
-        JPanel timeButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         timeButtons.add(nowBtn);
         timeButtons.add(futureBtn);
         timeButtons.add(pastBtn);
@@ -162,9 +205,8 @@ public class AccessSimulationPanel extends JPanel {
         gbc.gridwidth = 1;
         gbc.fill = GridBagConstraints.NONE;
         gbc.weightx = 0.0;
-        form.add(new JLabel("Điều chỉnh thẻ mô phỏng:"), gbc);
+        form.add(quickControlLabel, gbc);
 
-        JPanel quickPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
         quickPanel.add(quickStatusCombo);
         quickPanel.add(quickPinBox);
         quickPanel.add(quickCryptoBox);
@@ -229,21 +271,37 @@ public class AccessSimulationPanel extends JPanel {
         if (card == null) {
             return;
         }
-        CardStatus targetStatus = (CardStatus) quickStatusCombo.getSelectedItem();
-        card.setStatus(targetStatus);
-        card.setPinVerified(quickPinBox.isSelected());
-        card.setCryptoVerified(quickCryptoBox.isSelected());
-        onCardStateChanged.run();
-
-        if (simulatorGateway != null && simulatorGateway.isConnected()) {
-            CardGateway.CardGatewayResult simRes = simulatorGateway.setCardStatus(card.getCardId(), targetStatus);
-            onGatewayActivity.run();
-            UiTheme.setBanner(decisionBanner, simRes.isSuccess(),
-                    "Đã cập nhật " + card.getCardId() + " (" + targetStatus + ") | jcsl: "
-                            + simRes.getMessage() + " (SW=" + String.format("0x%04X", simRes.getStatusWord()) + ")");
-        } else {
+        try {
+            requireAdmin.run();
+            CardStatus targetStatus = (CardStatus) quickStatusCombo.getSelectedItem();
+            boolean syncedChip = false;
+            if (lifecycle != null) {
+                CardLifecycleService.CardStatusSyncHook syncHook = null;
+                if (simulatorGateway != null && simulatorGateway.isConnected()) {
+                    syncHook = (id, status) -> {
+                        CardGateway.CardGatewayResult chipResult = simulatorGateway.setCardStatus(id, status);
+                        onGatewayActivity.run();
+                        if (!chipResult.isSuccess()) {
+                            throw new IllegalStateException(
+                                    "Không thể đồng bộ trạng thái thẻ lên jcsl: " + chipResult.getMessage());
+                        }
+                    };
+                    syncedChip = card.getStatus() != targetStatus;
+                }
+                lifecycle.changeStatus(card.getCardId(), targetStatus, syncHook);
+            } else {
+                card.setStatus(targetStatus);
+            }
+            card.setPinVerified(targetStatus == CardStatus.ACTIVE && quickPinBox.isSelected());
+            card.setCryptoVerified(quickCryptoBox.isSelected());
+            refreshData();
+            onCardStateChanged.run();
+            String scope = syncedChip ? "jcsl và host" : "host";
             UiTheme.setNeutralBanner(decisionBanner,
-                    "Đã cập nhật trạng thái mô phỏng cho " + card.getCardId() + ": " + targetStatus);
+                    "Đã cập nhật trạng thái " + scope + " cho " + card.getCardId() + ": " + targetStatus);
+        } catch (Exception ex) {
+            syncQuickCardControls();
+            UiTheme.setBanner(decisionBanner, false, ex.getMessage());
         }
     }
 
@@ -256,7 +314,12 @@ public class AccessSimulationPanel extends JPanel {
         }
         LocalDateTime attemptTime;
         try {
-            attemptTime = UiTheme.parseDateTime(attemptTimeField.getText());
+            if (!adminScope) {
+                attemptTime = LocalDateTime.now();
+                attemptTimeField.setText(attemptTime.format(UiTheme.DATE_TIME_FMT));
+            } else {
+                attemptTime = UiTheme.parseDateTime(attemptTimeField.getText());
+            }
         } catch (IllegalArgumentException ex) {
             UiTheme.setBanner(decisionBanner, false, ex.getMessage());
             return;
@@ -291,6 +354,9 @@ public class AccessSimulationPanel extends JPanel {
 
         cardCombo.removeAllItems();
         for (VirtualCard card : cardProvider.findAll()) {
+            if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(card.getEmployeeId()))) {
+                continue;
+            }
             String empInfo = employeeProvider.findById(card.getEmployeeId())
                     .map(Employee::getFullName)
                     .orElse(card.getEmployeeId());
@@ -317,6 +383,9 @@ public class AccessSimulationPanel extends JPanel {
         List<AccessAttemptLog> logs = new ArrayList<>(accessControlService.listAllLogs());
         Collections.reverse(logs);
         for (AccessAttemptLog log : logs) {
+            if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(log.getEmployeeId()))) {
+                continue;
+            }
             tableModel.addRow(new Object[] {
                     log.getLogId(),
                     log.getCardId(),
