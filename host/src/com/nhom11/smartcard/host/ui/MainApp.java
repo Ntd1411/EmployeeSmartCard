@@ -1,15 +1,21 @@
 package com.nhom11.smartcard.host.ui;
 
+import com.nhom11.smartcard.host.db.SqliteAccessLogRepository;
+import com.nhom11.smartcard.host.db.SqliteAccessPolicyProvider;
+import com.nhom11.smartcard.host.db.SqliteAttendanceRepository;
+import com.nhom11.smartcard.host.db.SqliteDatabase;
+import com.nhom11.smartcard.host.db.SqliteEmployeeProvider;
+import com.nhom11.smartcard.host.db.SqliteVirtualCardProvider;
+import com.nhom11.smartcard.host.model.Employee;
+import com.nhom11.smartcard.host.model.VirtualCard;
 import com.nhom11.smartcard.host.provider.ApduSimulatorCardGateway;
 import com.nhom11.smartcard.host.provider.CardGateway;
-import com.nhom11.smartcard.host.provider.FileAccessPolicyProvider;
 import com.nhom11.smartcard.host.provider.InMemoryAccessPolicyProvider;
 import com.nhom11.smartcard.host.provider.InMemoryEmployeeProvider;
 import com.nhom11.smartcard.host.provider.InMemoryVirtualCardProvider;
 import com.nhom11.smartcard.host.provider.MockSeedDataFactory;
 import com.nhom11.smartcard.host.provider.SwitchableCardGateway;
 import com.nhom11.smartcard.host.provider.VirtualStoreCardGateway;
-import com.nhom11.smartcard.host.repository.FileAccessLogRepository;
 import com.nhom11.smartcard.host.repository.FileAttendanceRepository;
 import com.nhom11.smartcard.host.service.AccessControlService;
 import com.nhom11.smartcard.host.service.CardLifecycleService;
@@ -69,48 +75,62 @@ public class MainApp {
                 ? Path.of("host", "data")
                 : Path.of("data");
 
-        InMemoryEmployeeProvider employeeProvider = new InMemoryEmployeeProvider();
-        InMemoryVirtualCardProvider cardProvider = new InMemoryVirtualCardProvider();
-        InMemoryAccessPolicyProvider seedPolicyProvider = new InMemoryAccessPolicyProvider();
-        VirtualStoreCardGateway virtualGateway = new VirtualStoreCardGateway(cardProvider);
-        ApduSimulatorCardGateway apduGateway = new ApduSimulatorCardGateway(cardProvider);
-        SwitchableCardGateway switchableGateway = new SwitchableCardGateway(virtualGateway);
-
-        FileAttendanceRepository attendanceRepo = new FileAttendanceRepository(
-                dataDir.resolve("attendance_records.tsv"));
-        FileAccessLogRepository accessLogRepo = new FileAccessLogRepository(
-                dataDir.resolve("access_logs.tsv"));
-
-        if (attendanceRepo.findAll().isEmpty()) {
-            MockSeedDataFactory.populateDemoData(
-                    employeeProvider, cardProvider, seedPolicyProvider,
-                    attendanceRepo, virtualGateway, LocalDate.now());
-        } else {
-            // Keep persisted attendance history while loading demo employee/card/policy catalog.
-            FileAttendanceRepository discardRepo = new FileAttendanceRepository();
-            MockSeedDataFactory.populateDemoData(
-                    employeeProvider, cardProvider, seedPolicyProvider,
-                    discardRepo, null, LocalDate.now());
-            virtualGateway.syncFromRecords(attendanceRepo.findAll());
-        }
-
-        FileAccessPolicyProvider policyProvider;
+        SqliteDatabase db;
+        SqliteEmployeeProvider employeeProvider;
+        SqliteVirtualCardProvider cardProvider;
+        SqliteAttendanceRepository attendanceRepo;
+        SqliteAccessLogRepository accessLogRepo;
+        SqliteAccessPolicyProvider policyProvider;
         AccountService accountService;
         CardLifecycleService lifecycle;
+        VirtualStoreCardGateway virtualGateway;
+        ApduSimulatorCardGateway apduGateway;
+        SwitchableCardGateway switchableGateway;
         try {
-            accountService = new AccountService(dataDir.resolve("accounts.tsv"));
-            lifecycle = new CardLifecycleService(dataDir.resolve("card_statuses.tsv"), cardProvider, accountService::requireAdmin);
-            policyProvider = new FileAccessPolicyProvider(
-                    dataDir.resolve("access_policies.tsv"), employeeProvider, seedPolicyProvider, accountService::requireAdmin);
+            db = new SqliteDatabase(dataDir.resolve("smartcard.db"));
+            employeeProvider = new SqliteEmployeeProvider(db);
+            cardProvider = new SqliteVirtualCardProvider(db);
+            attendanceRepo = new SqliteAttendanceRepository(db);
+            accessLogRepo = new SqliteAccessLogRepository(db);
+
+            InMemoryAccessPolicyProvider seedPolicyProvider = new InMemoryAccessPolicyProvider();
+            if (employeeProvider.findAll().isEmpty()) {
+                InMemoryEmployeeProvider tmpEmp = new InMemoryEmployeeProvider();
+                InMemoryVirtualCardProvider tmpCards = new InMemoryVirtualCardProvider();
+                FileAttendanceRepository tmpAtt = new FileAttendanceRepository();
+                MockSeedDataFactory.populateDemoData(
+                        tmpEmp, tmpCards, seedPolicyProvider, tmpAtt, null, LocalDate.now());
+                for (Employee e : tmpEmp.findAll()) {
+                    employeeProvider.save(e);
+                }
+                for (VirtualCard vc : tmpCards.findAll()) {
+                    cardProvider.save(vc);
+                }
+                if (attendanceRepo.findAll().isEmpty()) {
+                    for (var rec : tmpAtt.findAll()) {
+                        attendanceRepo.save(rec);
+                    }
+                }
+            }
+
+            virtualGateway = new VirtualStoreCardGateway(cardProvider);
+            virtualGateway.syncFromRecords(attendanceRepo.findAll());
+            apduGateway = new ApduSimulatorCardGateway(cardProvider);
+            switchableGateway = new SwitchableCardGateway(virtualGateway);
+
+            accountService = new AccountService(db);
+            lifecycle = new CardLifecycleService(cardProvider, accountService::requireAdmin);
+            policyProvider = new SqliteAccessPolicyProvider(
+                    db, employeeProvider, seedPolicyProvider, accountService::requireAdmin);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(null,
-                    "Không thể tải tài khoản, trạng thái thẻ hoặc quyền. File cũ không bị ghi đè; hãy kiểm tra: " + ex.getMessage(),
-                    "Lỗi dữ liệu quyền", JOptionPane.ERROR_MESSAGE);
+                    "Không thể khởi tạo hoặc tải CSDL SQLite. Hãy kiểm tra: " + ex.getMessage(),
+                    "Lỗi CSDL SQLite", JOptionPane.ERROR_MESSAGE);
             return;
         }
 
         CardPhotoService cardPhotoService = new CardPhotoService(
-                dataDir.resolve("photos"), cardProvider, accountService::requireAdmin, apduGateway);
+                cardProvider, accountService::requireAdmin, apduGateway);
 
         AttendanceService attendanceService = new AttendanceService(
                 employeeProvider, cardProvider, attendanceRepo, switchableGateway);
@@ -204,9 +224,25 @@ public class MainApp {
                     JOptionPane.YES_NO_OPTION);
             if (confirm == JOptionPane.YES_OPTION) {
                 accessLogRepo.clear();
+                attendanceRepo.clear();
+                InMemoryEmployeeProvider tmpEmp = new InMemoryEmployeeProvider();
+                InMemoryVirtualCardProvider tmpCards = new InMemoryVirtualCardProvider();
+                FileAttendanceRepository tmpAtt = new FileAttendanceRepository();
                 MockSeedDataFactory.populateDemoData(
-                        employeeProvider, cardProvider, new InMemoryAccessPolicyProvider(),
-                        attendanceRepo, virtualGateway, LocalDate.now());
+                        tmpEmp, tmpCards, new InMemoryAccessPolicyProvider(),
+                        tmpAtt, null, LocalDate.now());
+                for (Employee emp : tmpEmp.findAll()) {
+                    employeeProvider.save(emp);
+                }
+                for (VirtualCard vc : tmpCards.findAll()) {
+                    cardProvider.findByCardId(vc.getCardId()).ifPresentOrElse(
+                            existing -> { },
+                            () -> cardProvider.save(vc));
+                }
+                for (var rec : tmpAtt.findAll()) {
+                    attendanceRepo.save(rec);
+                }
+                virtualGateway.syncFromRecords(attendanceRepo.findAll());
                 lifecycle.applySavedStates();
                 refreshAllTabs.run();
             }
@@ -215,7 +251,7 @@ public class MainApp {
         row1.add(resetSeedBtn);
         row1.add(securityCheck);
         row1.add(modeBadge);
-        row1.add(new JLabel("Dữ liệu: " + dataDir.toAbsolutePath()));
+        row1.add(new JLabel("CSDL SQLite: " + db.getDbFile()));
 
         JTextField hostField = new JTextField("127.0.0.1", 10);
         JTextField portField = new JTextField("9025", 5);
