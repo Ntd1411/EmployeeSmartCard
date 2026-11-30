@@ -9,6 +9,10 @@
 # Eclipse local state
 /.metadata/
 
+# Local experiments and reference PDFs
+/spikes/
+/docs/*.pdf
+
 # Operating-system and editor files
 .DS_Store
 *~
