@@ -16,8 +16,8 @@
    - Khi kiểm tra đăng nhập, hệ thống so sánh hash bằng `MessageDigest.isEqual(...)` (so sánh hằng thời gian — hạn chế timing attack). Trong UI ([LoginPanel.java](../host/src/com/nhom11/smartcard/host/ui/LoginPanel.java), [AccountPanel.java](../host/src/com/nhom11/smartcard/host/ui/AccountPanel.java)), mảng `char[]` mật khẩu được xóa sạch (`Arrays.fill(pass, '\0')`) trong khối `finally`.
 2. **Phòng thủ nhiều lớp (Defense-in-Depth):**
    - **Lớp giao diện (UI):** Khi mở app, `MainApp` dùng `CardLayout` chặn ở màn hình `AUTH` (`LoginPanel`). Đăng nhập thành công mới mở `WORKSPACE` theo vai trò:
-     - `USER`: chỉ thấy 3 tab vận hành (`US10`, `US11`, `US12` đã ẩn cụm đổi trạng thái thẻ), ẩn các nút quản trị.
-     - `ADMIN`: thấy đủ 6 tab (`US10`, `US11`, `US13`, `US12` kèm cụm quản lý thẻ US03, `US01–02`, `US04`) và các nút quản trị.
+     - `USER`: ẩn toàn bộ thanh công cụ phía trên (nạp dữ liệu mẫu, kiểm tra bảo mật, kết nối `jcsl`, đường dẫn dữ liệu, APDU trace); chỉ thấy 4 tab (`US10`, `US11`, `US12` và `US04 · Tài khoản` ở cuối kèm nút Đăng xuất + khung hồ sơ chờ tích hợp US05). Dữ liệu thẻ, lịch sử chấm công, ca làm việc và log ra vào chỉ lọc theo đúng `employeeId` gắn với tài khoản đó; ẩn các nút chỉnh giờ thủ công / ca thiếu cặp / tua ngày.
+     - `ADMIN`: thấy thanh công cụ đầy đủ và 7 tab cấp một (`US10`, `US11`, `US13`, `US12` kèm quản lý thẻ US03, `US01 · Quy tắc cố định`, `US02 · Quyền tạm thời`, `US04 · Tài khoản` kèm CRUD và gán nhân viên).
    - **Lớp nghiệp vụ (Service/Provider):** Không chỉ dựa vào ẩn nút UI. Mọi thao tác quản trị (`AccountService.create/update/delete/listUsers`, `CardLifecycleService.changeStatus`, `FileAccessPolicyProvider.saveRule/saveGrant`) đều gọi `requireAdmin` và ném `SecurityException` nếu phiên không phải `ADMIN`.
 3. **Bảo vệ tính toàn vẹn dữ liệu (Atomic Write & Fail-Closed):**
    - Khi ghi file (`accounts.tsv`, `card_statuses.tsv`, `access_policies.tsv`), dữ liệu luôn được ghi ra file tạm `.tmp` rồi di chuyển thay thế nguyên tử (`ATOMIC_MOVE`, fallback `REPLACE_EXISTING`).
@@ -84,7 +84,7 @@ Trong Eclipse, chạy từng class bằng **Run As → Java Application** và đ
 
 | STT | Test Class | Kết quả mong đợi | Phạm vi kiểm tra |
 |---:|---|---|---|
-| 1 | `AccountServiceTest` | `13 checks passed` | Thiết lập admin, PBKDF2 không lộ plaintext, đăng nhập/đăng xuất, CRUD + `trim()`, cấm xóa admin cuối, khởi tạo `AccountPanel` & `LoginPanel`, fail-closed khi file hỏng |
+| 1 | `AccountServiceTest` | `16 checks passed` | Thiết lập admin, PBKDF2 không lộ plaintext, đăng nhập/đăng xuất, gắn `employeeId` + lưu bền, CRUD + `trim()`, cấm xóa admin cuối, khởi tạo `AccountPanel` & `LoginPanel`, fail-closed khi file hỏng |
 | 2 | `CardLifecycleServiceTest` | `22 checks passed` | Khóa/mở khóa/thu hồi, lưu file, chặn quyền non-admin, `REVOKED` bất khả nghịch, `CardStatusSyncHook` (chip fail → host giữ nguyên), tích hợp US03 ↔ US10/US12 |
 | 3 | `PolicyAuthorizationTest` | `4 checks passed` | Chặn gọi trực tiếp `FileAccessPolicyProvider.saveRule/saveGrant` khi chưa đăng nhập hoặc đăng nhập `USER` |
 | 4 | `AccessPolicyManagementTest` | `27 checks passed` | Toàn bộ quy tắc quyền cố định (US01) và quyền tạm thời theo khung giờ (US02) |
@@ -102,10 +102,10 @@ Chạy Host App (`MainApp`) ở chế độ mặc định **Thẻ ảo nội b�
 |---|---|---|---|
 | **TC-U04-01** | Chưa có `host/data/accounts.tsv` | Mở `MainApp` | Hiện màn hình **Thiết lập Quản trị viên đầu tiên**, ẩn hoàn toàn các tab nghiệp vụ. Nhập tên ngắn (< 3 ký tự) hoặc mật khẩu < 8 ký tự → báo lỗi rõ ràng. Nhập tài khoản `admin` + mật khẩu demo ≥ 8 ký tự → tạo thành công và chuyển sang màn hình **Đăng nhập**. |
 | **TC-U04-02** | Đang ở màn hình Đăng nhập | Nhập `admin` + mật khẩu sai → bấm **Đăng nhập** | Giữ nguyên ở màn hình Đăng nhập, hiện thanh lỗi `"Sai tài khoản hoặc mật khẩu."`, ô mật khẩu tự xóa trắng. |
-| **TC-U04-03** | Đang ở màn hình Đăng nhập | Nhập đúng tài khoản/mật khẩu `ADMIN` | Vào **Giao diện Quản trị (ADMIN)**: tiêu đề cửa sổ ghi `ADMIN: admin`, badge xanh dương `ADMIN: admin`, có nút **Đăng xuất**, thấy đủ **6 tab** (`US10`, `US11`, `US13`, `US12` kèm cụm `Điều chỉnh thẻ mô phỏng`, `US01–02`, `US04 · Quản lý tài khoản`) và các nút quản trị (`Nạp lại dữ liệu mẫu`, `Cài 5 thẻ lên jcsl`, checkbox kiểm tra bảo mật). |
-| **TC-U04-04** | Đang đăng nhập `ADMIN`, mở tab `US04` | Tạo tài khoản `nv01` vai trò `USER`; sửa đổi mật khẩu `nv01`; tạo thêm `nv02` rồi xóa `nv02`. Thử xóa hoặc hạ quyền `admin` (admin duy nhất) | Tạo/sửa/xóa `USER` thành công, bảng cập nhật ngay. Thử xóa hoặc hạ quyền `admin` duy nhất bị từ chối với thông báo `"Phải giữ ít nhất một quản trị viên."`. |
-| **TC-U04-05** | Đang đăng nhập `ADMIN` | Bấm **Đăng xuất** ở thanh trên cùng | Quay lại màn hình **Đăng nhập**, toàn bộ tab quản trị bị đóng/ẩn. |
-| **TC-U04-06** | Đang ở màn hình Đăng nhập | Đăng nhập bằng tài khoản `nv01` (`USER`) | Vào **Giao diện Người dùng (USER)**: tiêu đề cửa sổ ghi `USER: nv01`, badge xanh lá `USER: nv01`, chỉ hiện **3 tab** (`US10`, `US11`, `US12`), **ẩn hoàn toàn** cụm `Điều chỉnh thẻ mô phỏng` trong US12, ẩn `US13`, `US01–02`, `US04`, `Nạp lại dữ liệu mẫu`, `Cài 5 thẻ lên jcsl` và checkbox bảo mật. |
+| **TC-U04-03** | Đang ở màn hình Đăng nhập | Nhập đúng tài khoản/mật khẩu `ADMIN` | Vào **Giao diện Quản trị (ADMIN)**: tiêu đề ghi `ADMIN: admin`, hiện thanh công cụ phía trên và **7 tab cấp một** (`US10`, `US11`, `US13`, `US12` kèm cụm `Điều chỉnh thẻ mô phỏng`, `US01 · Quy tắc cố định`, `US02 · Quyền tạm thời`, `US04 · Tài khoản`). |
+| **TC-U04-04** | Đang đăng nhập `ADMIN`, mở tab `US04 · Tài khoản` | Tạo tài khoản `nv01` vai trò `USER` và gắn nhân viên `EMP-001`; sửa mật khẩu `nv01`; tạo thêm `nv02` rồi xóa `nv02`. Thử xóa hoặc hạ quyền `admin` (admin duy nhất) | Tạo/sửa/xóa `USER` thành công, bảng hiện đúng cột `Mã nhân viên gắn kết`. Thử xóa hoặc hạ quyền `admin` duy nhất bị từ chối với `"Phải giữ ít nhất một quản trị viên."`. |
+| **TC-U04-05** | Đang đăng nhập `ADMIN`, ở tab `US04 · Tài khoản` | Bấm **Đăng xuất** trong tab `US04 · Tài khoản` | Quay lại màn hình **Đăng nhập**, toàn bộ workspace bị ẩn. |
+| **TC-U04-06** | Đang ở màn hình Đăng nhập | Đăng nhập bằng tài khoản `nv01` (`USER`, gắn `EMP-001`) | Vào **Giao diện Người dùng (USER)**: **ẩn hoàn toàn thanh công cụ & khung `jcsl` phía trên**; chỉ hiện **4 tab** (`US10`, `US11`, `US12`, `US04 · Tài khoản`). Ở `US10`/`US11`/`US12` chỉ thấy thẻ và lịch sử của riêng `EMP-001` (không thấy dữ liệu người khác, ẩn nút chỉnh giờ/ca lẻ/tua ngày/đổi trạng thái thẻ). Ở tab `US04 · Tài khoản` chỉ thấy thông tin cá nhân, chỗ chờ US05 và nút **Đăng xuất**. |
 | **TC-U04-07** | Đã tạo tài khoản | Mở file `host/data/accounts.tsv` bằng Notepad | Chỉ thấy header `EMPLOYEE_ACCOUNTS_V1` và các cột Base64 (tên, vai trò, số vòng lặp `210000`, salt, hash); **tuyệt đối không có mật khẩu bản rõ**. |
 
 ---

@@ -59,12 +59,15 @@ public class AccessSimulationPanel extends JPanel {
     private final JCheckBox quickCryptoBox = new JCheckBox("AES/RSA hợp lệ");
     private final JLabel quickControlLabel = new JLabel("Điều chỉnh thẻ mô phỏng:");
     private final JPanel quickPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+    private final JPanel timeButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
 
     private final JLabel decisionBanner = new JLabel("Chọn thẻ, khu vực, thời điểm và nhấn Kiểm tra ra vào.");
     private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
             "Mã log", "Mã thẻ", "Mã NV", "Khu vực", "Thời điểm", "Kết quả", "Mã lý do", "Quy tắc khớp", "Chi tiết");
 
     private boolean updatingControls = false;
+    private boolean adminScope = true;
+    private String restrictedEmployeeId = null;
 
     public AccessSimulationPanel(
             EmployeeProvider employeeProvider,
@@ -122,6 +125,19 @@ public class AccessSimulationPanel extends JPanel {
     public void setAdminAccess(boolean admin) {
         quickControlLabel.setVisible(admin);
         quickPanel.setVisible(admin);
+        timeButtons.setVisible(admin);
+        attemptTimeField.setEditable(admin);
+    }
+
+    /** Restricts card list, logs, and simulation controls when logged in as a regular USER. */
+    public void setScope(boolean admin, String employeeId) {
+        this.adminScope = admin;
+        this.restrictedEmployeeId = admin ? null : employeeId;
+        setAdminAccess(admin);
+        if (!admin) {
+            attemptTimeField.setText(LocalDateTime.now().format(UiTheme.DATE_TIME_FMT));
+        }
+        refreshData();
     }
 
     private JPanel buildSimulationForm() {
@@ -170,7 +186,6 @@ public class AccessSimulationPanel extends JPanel {
         JButton pastBtn = new JButton("-3 ngày (quá khứ)");
         pastBtn.addActionListener(e -> setAttemptTimeOffset(-3));
 
-        JPanel timeButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         timeButtons.add(nowBtn);
         timeButtons.add(futureBtn);
         timeButtons.add(pastBtn);
@@ -293,7 +308,12 @@ public class AccessSimulationPanel extends JPanel {
         }
         LocalDateTime attemptTime;
         try {
-            attemptTime = UiTheme.parseDateTime(attemptTimeField.getText());
+            if (!adminScope) {
+                attemptTime = LocalDateTime.now();
+                attemptTimeField.setText(attemptTime.format(UiTheme.DATE_TIME_FMT));
+            } else {
+                attemptTime = UiTheme.parseDateTime(attemptTimeField.getText());
+            }
         } catch (IllegalArgumentException ex) {
             UiTheme.setBanner(decisionBanner, false, ex.getMessage());
             return;
@@ -328,6 +348,9 @@ public class AccessSimulationPanel extends JPanel {
 
         cardCombo.removeAllItems();
         for (VirtualCard card : cardProvider.findAll()) {
+            if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(card.getEmployeeId()))) {
+                continue;
+            }
             String empInfo = employeeProvider.findById(card.getEmployeeId())
                     .map(Employee::getFullName)
                     .orElse(card.getEmployeeId());
@@ -354,6 +377,9 @@ public class AccessSimulationPanel extends JPanel {
         List<AccessAttemptLog> logs = new ArrayList<>(accessControlService.listAllLogs());
         Collections.reverse(logs);
         for (AccessAttemptLog log : logs) {
+            if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(log.getEmployeeId()))) {
+                continue;
+            }
             tableModel.addRow(new Object[] {
                     log.getLogId(),
                     log.getCardId(),

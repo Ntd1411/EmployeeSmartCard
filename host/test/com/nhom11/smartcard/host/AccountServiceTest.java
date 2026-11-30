@@ -16,7 +16,8 @@ public final class AccountServiceTest {
         try { s.create("user", "demo-pass-2".toCharArray(),AccountService.Role.USER); throw new AssertionError("unauthorized"); }
         catch(SecurityException expected) { check(true,"guard"); }
         check(s.login("admin","demo-pass-1".toCharArray()) && s.isAdmin(),"admin login");
-        s.create("user","demo-pass-2".toCharArray(),AccountService.Role.USER);
+        s.create("user","demo-pass-2".toCharArray(),AccountService.Role.USER,"EMP-001");
+        check("EMP-001".equals(s.employeeIdOf("user")), "employee link stored");
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             new com.nhom11.smartcard.host.ui.AccountPanel(s, () -> {});
             new com.nhom11.smartcard.host.ui.LoginPanel(s, () -> {});
@@ -26,8 +27,10 @@ public final class AccountServiceTest {
         s.update(" user ","demo-pass-3".toCharArray(),AccountService.Role.USER);
         s.logout(); check(!s.login("user","demo-pass-2".toCharArray()),"old password rejected");
         check(s.login("user","demo-pass-3".toCharArray()) && !s.isAdmin(),"user login");
+        check("EMP-001".equals(s.currentEmployeeId()), "employee link preserved across password update");
         try { s.listUsers(); throw new AssertionError("user listed accounts"); } catch(SecurityException expected) { check(true,"user denied"); }
         AccountService reload=new AccountService(file); check(reload.login("admin","demo-pass-1".toCharArray()),"reload");
+        check("EMP-001".equals(reload.employeeIdOf("user")), "employee link persisted across reload");
         reload.delete(" user "); reload.logout(); check(!reload.login("user","demo-pass-3".toCharArray()),"deleted");
         Files.writeString(file,"broken");
         try { new AccountService(file); throw new AssertionError("bad file"); } catch(java.io.IOException expected) { check(Files.readString(file).equals("broken"),"bad file preserved"); }

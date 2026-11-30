@@ -33,6 +33,8 @@ public class ShiftCalculationPanel extends JPanel {
     private final JLabel statusBanner = new JLabel("Chọn nhân viên và khoảng ngày rồi nhấn Tính giờ làm.");
     private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
             "Mã ca", "Mã NV", "Họ tên", "Ngày làm", "Giờ vào", "Giờ ra", "Số phút", "Số giờ", "Trạng thái");
+    private boolean adminScope = true;
+    private String restrictedEmployeeId = null;
 
     public ShiftCalculationPanel(
             EmployeeProvider employeeProvider,
@@ -80,29 +82,50 @@ public class ShiftCalculationPanel extends JPanel {
         return scrollPane;
     }
 
+    /** Restricts shift calculation view to the signed-in employee when not ADMIN. */
+    public void setScope(boolean admin, String employeeId) {
+        this.adminScope = admin;
+        this.restrictedEmployeeId = admin ? null : employeeId;
+        employeeCombo.setEnabled(admin);
+        refreshData();
+    }
+
     public final void refreshData() {
         String prevId = employeeCombo.getSelectedItem() instanceof EmployeeOption
                 ? ((EmployeeOption) employeeCombo.getSelectedItem()).employeeId
                 : null;
         employeeCombo.removeAllItems();
-        employeeCombo.addItem(new EmployeeOption(null, "-- Tất cả nhân viên --"));
-        for (Employee emp : employeeProvider.findAll()) {
-            employeeCombo.addItem(new EmployeeOption(
-                    emp.getEmployeeId(),
-                    emp.getEmployeeId() + " — " + emp.getFullName()));
-        }
-        if (prevId != null) {
-            for (int i = 0; i < employeeCombo.getItemCount(); i++) {
-                if (prevId.equals(employeeCombo.getItemAt(i).employeeId)) {
-                    employeeCombo.setSelectedIndex(i);
-                    break;
+        if (adminScope) {
+            employeeCombo.addItem(new EmployeeOption(null, "-- Tất cả nhân viên --"));
+            for (Employee emp : employeeProvider.findAll()) {
+                employeeCombo.addItem(new EmployeeOption(
+                        emp.getEmployeeId(),
+                        emp.getEmployeeId() + " — " + emp.getFullName()));
+            }
+            if (prevId != null) {
+                for (int i = 0; i < employeeCombo.getItemCount(); i++) {
+                    if (prevId.equals(employeeCombo.getItemAt(i).employeeId)) {
+                        employeeCombo.setSelectedIndex(i);
+                        break;
+                    }
                 }
             }
+        } else if (restrictedEmployeeId != null) {
+            String label = employeeProvider.findById(restrictedEmployeeId)
+                    .map(e -> e.getEmployeeId() + " — " + e.getFullName())
+                    .orElse(restrictedEmployeeId);
+            employeeCombo.addItem(new EmployeeOption(restrictedEmployeeId, label));
         }
         recalculate();
     }
 
     private void recalculate() {
+        if (!adminScope && restrictedEmployeeId == null) {
+            tableModel.setRowCount(0);
+            UiTheme.setBanner(statusBanner, false,
+                    "Tài khoản chưa gắn mã nhân viên — liên hệ quản trị viên để gán trong tab Tài khoản.");
+            return;
+        }
         LocalDate fromDate;
         LocalDate toDate;
         try {
@@ -114,7 +137,7 @@ public class ShiftCalculationPanel extends JPanel {
         }
 
         EmployeeOption selected = (EmployeeOption) employeeCombo.getSelectedItem();
-        String empFilter = selected == null ? null : selected.employeeId;
+        String empFilter = adminScope ? (selected == null ? null : selected.employeeId) : restrictedEmployeeId;
 
         List<WorkShift> shifts;
         try {

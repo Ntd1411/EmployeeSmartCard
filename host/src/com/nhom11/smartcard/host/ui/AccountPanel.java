@@ -1,10 +1,14 @@
 package com.nhom11.smartcard.host.ui;
 
+import com.nhom11.smartcard.host.model.Employee;
+import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import com.nhom11.smartcard.host.service.AccountService;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.GridLayout;
 import java.util.Arrays;
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -16,69 +20,253 @@ import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.table.DefaultTableModel;
 
-/** Local account administration. Authentication is not card-side security. */
+/** Local account & profile panel. Authentication is not card-side security. */
 public final class AccountPanel extends JPanel {
     private final AccountService accounts;
+    private final EmployeeProvider employees;
     private final Runnable onSessionChanged;
+
     private final JLabel sessionLabel = new JLabel();
-    private final DefaultTableModel model = UiTheme.readOnlyTableModel("Tài khoản", "Vai trò");
+    private final DefaultTableModel model = UiTheme.readOnlyTableModel("Tài khoản", "Vai trò", "Mã nhân viên gắn kết");
     private final JTable table = new JTable(model);
     private final JScrollPane tableScroll = new JScrollPane(table);
-    private final JButton setup=new JButton("Tạo quản trị viên đầu tiên");
-    private final JButton login=new JButton("Đăng nhập"), logout=new JButton("Đăng xuất");
-    private final JButton add=new JButton("Tạo tài khoản"), edit=new JButton("Sửa tài khoản"), delete=new JButton("Xóa tài khoản");
+
+    private final JPanel userProfileCard = new JPanel(new GridLayout(0, 1, 4, 6));
+    private final JLabel profileUserLabel = new JLabel();
+    private final JLabel profileEmployeeLabel = new JLabel();
+    private final JLabel profilePlaceholderLabel = new JLabel(
+            "Hồ sơ nhân viên cá nhân (US05 — thêm/sửa thông tin chi tiết) sẽ được tích hợp tại tab này.");
+
+    private final JButton setup = new JButton("Tạo quản trị viên đầu tiên");
+    private final JButton login = new JButton("Đăng nhập");
+    private final JButton logout = new JButton("Đăng xuất");
+    private final JButton add = new JButton("Tạo tài khoản");
+    private final JButton edit = new JButton("Sửa tài khoản");
+    private final JButton delete = new JButton("Xóa tài khoản");
+
     public AccountPanel(AccountService accounts, Runnable onSessionChanged) {
-        this.accounts = accounts; this.onSessionChanged = onSessionChanged;
-        setLayout(new BorderLayout(6,6));
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        actions.add(sessionLabel); actions.add(setup); actions.add(login); actions.add(logout); actions.add(add); actions.add(edit); actions.add(delete);
-        add(actions,BorderLayout.NORTH); add(tableScroll,BorderLayout.CENTER);
-        setup.addActionListener(e -> credentials(true)); login.addActionListener(e -> credentials(false));
-        logout.addActionListener(e -> { accounts.logout(); refresh(); onSessionChanged.run(); });
-        add.addActionListener(e -> editAccount(false)); edit.addActionListener(e -> editAccount(true));
+        this(accounts, null, onSessionChanged);
+    }
+
+    public AccountPanel(AccountService accounts, EmployeeProvider employees, Runnable onSessionChanged) {
+        this.accounts = accounts;
+        this.employees = employees;
+        this.onSessionChanged = onSessionChanged;
+
+        setLayout(new BorderLayout(8, 8));
+        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+
+        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
+        sessionLabel.setFont(sessionLabel.getFont().deriveFont(Font.BOLD));
+        actions.add(sessionLabel);
+        actions.add(setup);
+        actions.add(login);
+        actions.add(logout);
+        actions.add(add);
+        actions.add(edit);
+        actions.add(delete);
+
+        userProfileCard.setBorder(BorderFactory.createTitledBorder("Thông tin tài khoản & Hồ sơ nhân viên"));
+        userProfileCard.add(profileUserLabel);
+        userProfileCard.add(profileEmployeeLabel);
+        userProfileCard.add(profilePlaceholderLabel);
+
+        UiTheme.styleTable(table);
+        tableScroll.setBorder(BorderFactory.createTitledBorder("Danh sách tài khoản hệ thống (chỉ Quản trị viên)"));
+
+        JPanel center = new JPanel(new BorderLayout(8, 8));
+        center.add(userProfileCard, BorderLayout.NORTH);
+        center.add(tableScroll, BorderLayout.CENTER);
+
+        add(actions, BorderLayout.NORTH);
+        add(center, BorderLayout.CENTER);
+
+        setup.addActionListener(e -> credentials(true));
+        login.addActionListener(e -> credentials(false));
+        logout.addActionListener(e -> {
+            accounts.logout();
+            refresh();
+            onSessionChanged.run();
+        });
+        add.addActionListener(e -> editAccount(false));
+        edit.addActionListener(e -> editAccount(true));
         delete.addActionListener(e -> {
-            int row=table.getSelectedRow(); if(row<0) return;
-            String name=(String)model.getValueAt(table.convertRowIndexToModel(row),0);
-            if(JOptionPane.showConfirmDialog(this,"Xóa tài khoản " + name + "?","Xác nhận",JOptionPane.YES_NO_OPTION)!=JOptionPane.YES_OPTION) return;
-            try { accounts.delete(name); refresh(); onSessionChanged.run(); } catch(Exception ex) { showError(ex); }
+            int row = table.getSelectedRow();
+            if (row < 0) return;
+            String name = (String) model.getValueAt(table.convertRowIndexToModel(row), 0);
+            if (JOptionPane.showConfirmDialog(this, "Xóa tài khoản " + name + "?", "Xác nhận",
+                    JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+            try {
+                accounts.delete(name);
+                refresh();
+                onSessionChanged.run();
+            } catch (Exception ex) {
+                showError(ex);
+            }
         });
         refresh();
     }
+
     public void refresh() {
-        sessionLabel.setText(accounts.currentUser()==null ? "Chưa đăng nhập" : "Đã đăng nhập: " + accounts.currentUser() + (accounts.isAdmin()?" (quản trị)":""));
+        String user = accounts.currentUser();
+        boolean admin = accounts.isAdmin();
+        sessionLabel.setText(user == null ? "Chưa đăng nhập"
+                : "Phiên hiện tại: " + user + (admin ? " (ADMIN)" : " (USER)"));
         setup.setVisible(accounts.needsSetup());
-        login.setVisible(accounts.currentUser()==null && !accounts.needsSetup());
-        logout.setVisible(accounts.currentUser()!=null);
-        add.setVisible(accounts.isAdmin()); edit.setVisible(accounts.isAdmin()); delete.setVisible(accounts.isAdmin());
-        tableScroll.setVisible(accounts.isAdmin());
+        login.setVisible(user == null && !accounts.needsSetup());
+        logout.setVisible(user != null);
+        add.setVisible(admin);
+        edit.setVisible(admin);
+        delete.setVisible(admin);
+
+        userProfileCard.setVisible(user != null && !admin);
+        if (user != null && !admin) {
+            profileUserLabel.setText("Tài khoản: " + user + "  |  Vai trò: USER");
+            String empId = accounts.currentEmployeeId();
+            profileEmployeeLabel.setText("Nhân viên gắn kết: " + formatEmployee(empId));
+        }
+
+        tableScroll.setVisible(admin);
         model.setRowCount(0);
-        if(accounts.isAdmin()) for(String entry:accounts.listUsers()) { String[] p=entry.split("\\t",-1); model.addRow(p); }
-        revalidate(); repaint();
+        if (admin) {
+            for (String entry : accounts.listUsers()) {
+                String[] p = entry.split("\\t", -1);
+                String empId = accounts.employeeIdOf(p[0]);
+                model.addRow(new Object[] { p[0], p[1], empId == null ? "-" : formatEmployee(empId) });
+            }
+        }
+        revalidate();
+        repaint();
     }
-    private void credentials(boolean setup) {
-        if(setup && !accounts.needsSetup()) { showError(new IllegalStateException("Tài khoản đã được thiết lập.")); return; }
-        JTextField name=new JTextField(); JPasswordField pass=new JPasswordField();
-        JPanel p=new JPanel(new GridLayout(0,2)); p.add(new JLabel("Tài khoản:")); p.add(name); p.add(new JLabel("Mật khẩu:")); p.add(pass);
-        if(JOptionPane.showConfirmDialog(this,p,setup?"Tạo quản trị viên đầu tiên":"Đăng nhập",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
-        char[] password=pass.getPassword();
+
+    private String formatEmployee(String empId) {
+        if (empId == null || empId.isBlank()) {
+            return "Chưa gắn mã nhân viên (liên hệ quản trị viên)";
+        }
+        if (employees != null) {
+            return employees.findById(empId)
+                    .map(e -> e.getEmployeeId() + " — " + e.getFullName() + " (" + e.getDepartment() + ")")
+                    .orElse(empId);
+        }
+        return empId;
+    }
+
+    private void credentials(boolean isSetup) {
+        if (isSetup && !accounts.needsSetup()) {
+            showError(new IllegalStateException("Tài khoản đã được thiết lập."));
+            return;
+        }
+        JTextField name = new JTextField();
+        JPasswordField pass = new JPasswordField();
+        JPanel p = new JPanel(new GridLayout(0, 2, 6, 6));
+        p.add(new JLabel("Tài khoản:"));
+        p.add(name);
+        p.add(new JLabel("Mật khẩu:"));
+        p.add(pass);
+        if (JOptionPane.showConfirmDialog(this, p, isSetup ? "Tạo quản trị viên đầu tiên" : "Đăng nhập",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        char[] password = pass.getPassword();
         try {
-            if(setup) { accounts.setup(name.getText(),password); JOptionPane.showMessageDialog(this,"Đã tạo quản trị viên. Hãy đăng nhập."); }
-            else if(!accounts.login(name.getText(),password)) JOptionPane.showMessageDialog(this,"Sai tài khoản hoặc mật khẩu.");
-            refresh(); onSessionChanged.run();
-        } catch(Exception ex) { showError(ex); }
-        finally { Arrays.fill(password,'\0'); pass.setText(""); }
+            if (isSetup) {
+                accounts.setup(name.getText(), password);
+                JOptionPane.showMessageDialog(this, "Đã tạo quản trị viên. Hãy đăng nhập.");
+            } else if (!accounts.login(name.getText(), password)) {
+                JOptionPane.showMessageDialog(this, "Sai tài khoản hoặc mật khẩu.");
+            }
+            refresh();
+            onSessionChanged.run();
+        } catch (Exception ex) {
+            showError(ex);
+        } finally {
+            Arrays.fill(password, '\0');
+            pass.setText("");
+        }
     }
-    private void editAccount(boolean edit) {
-        try { accounts.requireAdmin(); } catch(Exception ex) { showError(ex); return; }
-        int row=table.getSelectedRow(); if(edit && row<0) { showError(new IllegalArgumentException("Chọn tài khoản cần sửa.")); return; }
-        JTextField name=new JTextField(edit?(String)model.getValueAt(table.convertRowIndexToModel(row),0):""); name.setEditable(!edit);
-        JPasswordField pass=new JPasswordField(); JComboBox<AccountService.Role> role=new JComboBox<>(AccountService.Role.values());
-        if(edit) role.setSelectedItem(AccountService.Role.valueOf((String)model.getValueAt(table.convertRowIndexToModel(row),1)));
-        JPanel p=new JPanel(new GridLayout(0,2)); p.add(new JLabel("Tài khoản:")); p.add(name); p.add(new JLabel(edit?"Mật khẩu mới (để trống nếu giữ):":"Mật khẩu:")); p.add(pass); p.add(new JLabel("Vai trò:")); p.add(role);
-        if(JOptionPane.showConfirmDialog(this,p,edit?"Sửa tài khoản":"Tạo tài khoản",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION) return;
-        char[] password=pass.getPassword();
-        try { if(edit) accounts.update(name.getText(),password,(AccountService.Role)role.getSelectedItem()); else accounts.create(name.getText(),password,(AccountService.Role)role.getSelectedItem()); refresh(); onSessionChanged.run(); }
-        catch(Exception ex) { showError(ex); } finally { Arrays.fill(password,'\0'); pass.setText(""); }
+
+    private void editAccount(boolean isEdit) {
+        try {
+            accounts.requireAdmin();
+        } catch (Exception ex) {
+            showError(ex);
+            return;
+        }
+        int row = table.getSelectedRow();
+        if (isEdit && row < 0) {
+            showError(new IllegalArgumentException("Chọn tài khoản cần sửa."));
+            return;
+        }
+        String existingName = isEdit ? (String) model.getValueAt(table.convertRowIndexToModel(row), 0) : "";
+        JTextField name = new JTextField(existingName);
+        name.setEditable(!isEdit);
+        JPasswordField pass = new JPasswordField();
+        JComboBox<AccountService.Role> role = new JComboBox<>(AccountService.Role.values());
+        JComboBox<EmployeeLinkOption> empCombo = new JComboBox<>();
+        empCombo.addItem(new EmployeeLinkOption(null, "-- Không gắn nhân viên --"));
+        if (employees != null) {
+            for (Employee e : employees.findAll()) {
+                empCombo.addItem(new EmployeeLinkOption(
+                        e.getEmployeeId(),
+                        e.getEmployeeId() + " — " + e.getFullName()));
+            }
+        }
+        if (isEdit) {
+            role.setSelectedItem(AccountService.Role.valueOf((String) model.getValueAt(table.convertRowIndexToModel(row), 1)));
+            String currentEmp = accounts.employeeIdOf(existingName);
+            if (currentEmp != null) {
+                for (int i = 0; i < empCombo.getItemCount(); i++) {
+                    if (currentEmp.equals(empCombo.getItemAt(i).employeeId)) {
+                        empCombo.setSelectedIndex(i);
+                        break;
+                    }
+                }
+            }
+        }
+        JPanel p = new JPanel(new GridLayout(0, 2, 6, 6));
+        p.add(new JLabel("Tài khoản:"));
+        p.add(name);
+        p.add(new JLabel(isEdit ? "Mật khẩu mới (để trống nếu giữ):" : "Mật khẩu:"));
+        p.add(pass);
+        p.add(new JLabel("Vai trò:"));
+        p.add(role);
+        p.add(new JLabel("Gắn nhân viên (dùng cho USER):"));
+        p.add(empCombo);
+        if (JOptionPane.showConfirmDialog(this, p, isEdit ? "Sửa tài khoản" : "Tạo tài khoản",
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        char[] password = pass.getPassword();
+        EmployeeLinkOption selectedEmp = (EmployeeLinkOption) empCombo.getSelectedItem();
+        String empId = selectedEmp == null ? null : selectedEmp.employeeId;
+        try {
+            if (isEdit) {
+                accounts.update(name.getText(), password, (AccountService.Role) role.getSelectedItem(), empId);
+            } else {
+                accounts.create(name.getText(), password, (AccountService.Role) role.getSelectedItem(), empId);
+            }
+            refresh();
+            onSessionChanged.run();
+        } catch (Exception ex) {
+            showError(ex);
+        } finally {
+            Arrays.fill(password, '\0');
+            pass.setText("");
+        }
     }
-    private void showError(Exception ex) { JOptionPane.showMessageDialog(this,ex.getMessage(),"Tài khoản",JOptionPane.ERROR_MESSAGE); }
+
+    private void showError(Exception ex) {
+        JOptionPane.showMessageDialog(this, ex.getMessage(), "Tài khoản", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private static final class EmployeeLinkOption {
+        final String employeeId;
+        final String label;
+
+        EmployeeLinkOption(String employeeId, String label) {
+            this.employeeId = employeeId;
+            this.label = label;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
 }

@@ -26,6 +26,8 @@ import javax.swing.table.DefaultTableModel;
 
 /** Host-side administrative panel; authorization is enforced by the configured provider. */
 public final class AccessPolicyPanel extends JPanel {
+    public enum Mode { BOTH, RULES_ONLY, GRANTS_ONLY }
+
     private final FileAccessPolicyProvider policies;
     private final EmployeeProvider employees;
     private final Runnable afterChange;
@@ -39,15 +41,26 @@ public final class AccessPolicyPanel extends JPanel {
     private List<TemporaryGrant> visibleGrants;
 
     public AccessPolicyPanel(FileAccessPolicyProvider policies, EmployeeProvider employees, Runnable afterChange) {
+        this(policies, employees, afterChange, Mode.BOTH);
+    }
+
+    public AccessPolicyPanel(FileAccessPolicyProvider policies, EmployeeProvider employees,
+            Runnable afterChange, Mode mode) {
         super(new BorderLayout(4, 4));
         this.policies = policies;
         this.employees = employees;
         this.afterChange = afterChange;
         add(new JLabel("Quản trị mô phỏng trên host — chính sách chưa được đồng bộ xuống thẻ."), BorderLayout.NORTH);
-        JTabbedPane tabs = new JTabbedPane();
-        tabs.addTab("US01 · Quy tắc cố định", rulesPanel());
-        tabs.addTab("US02 · Quyền tạm thời", grantsPanel());
-        add(tabs, BorderLayout.CENTER);
+        if (mode == Mode.RULES_ONLY) {
+            add(rulesPanel(), BorderLayout.CENTER);
+        } else if (mode == Mode.GRANTS_ONLY) {
+            add(grantsPanel(), BorderLayout.CENTER);
+        } else {
+            JTabbedPane tabs = new JTabbedPane();
+            tabs.addTab("US01 · Quy tắc cố định", rulesPanel());
+            tabs.addTab("US02 · Quyền tạm thời", grantsPanel());
+            add(tabs, BorderLayout.CENTER);
+        }
         refreshData();
     }
     private JPanel rulesPanel() {

@@ -47,10 +47,14 @@ public class AttendancePanel extends JPanel {
     private final JLabel cardInfoLabel = new JLabel("-");
     private final JTextField timestampField = new JTextField(19);
     private final JCheckBox useCurrentTimeCheckbox = new JCheckBox("Tự lấy giờ hiện tại", true);
+    private final JButton nowButton = new JButton("Giờ hiện tại");
     private final JCheckBox allowOrphanCheckbox = new JCheckBox("Cho phép ghi ca thiếu cặp (test US11)");
+    private final JPanel timeTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
     private final JLabel statusBanner = new JLabel("Chọn thẻ ảo và nhấn Vào ca / Ra ca để chấm công.");
     private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
             "Mã bản ghi", "Mã NV", "Họ tên", "Mã thẻ", "Loại", "Thời điểm", "Nguồn", "Ghi chú");
+    private boolean adminScope = true;
+    private String restrictedEmployeeId = null;
 
     public AttendancePanel(
             EmployeeProvider employeeProvider,
@@ -132,11 +136,9 @@ public class AttendancePanel extends JPanel {
             }
         });
 
-        JButton nowButton = new JButton("Giờ hiện tại");
         nowButton.addActionListener(e -> timestampField.setText(
                 LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS).format(UiTheme.DATE_TIME_FMT)));
 
-        JPanel timeTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         timeTools.add(useCurrentTimeCheckbox);
         timeTools.add(nowButton);
         timeTools.add(allowOrphanCheckbox);
@@ -179,7 +181,7 @@ public class AttendancePanel extends JPanel {
         }
         LocalDateTime ts;
         try {
-            if (useCurrentTimeCheckbox.isSelected()) {
+            if (!adminScope || useCurrentTimeCheckbox.isSelected()) {
                 ts = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
                 timestampField.setText(ts.format(UiTheme.DATE_TIME_FMT));
             } else {
@@ -195,13 +197,26 @@ public class AttendancePanel extends JPanel {
                 eventType,
                 ts,
                 securityCheckEnabled.getAsBoolean(),
-                allowOrphanCheckbox.isSelected());
+                adminScope && allowOrphanCheckbox.isSelected());
 
         String swHex = String.format("0x%04X", result.getCardStatusWord());
         UiTheme.setBanner(statusBanner, result.isAccepted(),
                 result.getMessage() + " (SW=" + swHex + ")");
         refreshTable();
         onGatewayActivity.run();
+    }
+
+    /** Restricts card selection, history, and debug controls when logged in as a regular USER. */
+    public void setScope(boolean admin, String employeeId) {
+        this.adminScope = admin;
+        this.restrictedEmployeeId = admin ? null : employeeId;
+        timeTools.setVisible(admin);
+        if (!admin) {
+            useCurrentTimeCheckbox.setSelected(true);
+            allowOrphanCheckbox.setSelected(false);
+            timestampField.setEnabled(false);
+        }
+        refreshData();
     }
 
     public String getSelectedCardId() {
@@ -215,6 +230,9 @@ public class AttendancePanel extends JPanel {
                 : null;
         cardCombo.removeAllItems();
         for (VirtualCard card : cardProvider.findAll()) {
+            if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(card.getEmployeeId()))) {
+                continue;
+            }
             String empName = employeeProvider.findById(card.getEmployeeId())
                     .map(Employee::getFullName)
                     .orElse("Không rõ");
@@ -231,6 +249,10 @@ public class AttendancePanel extends JPanel {
         }
         updateSelectedCardInfo();
         refreshTable();
+        if (!adminScope && restrictedEmployeeId == null) {
+            UiTheme.setBanner(statusBanner, false,
+                    "Tài khoản chưa gắn mã nhân viên — liên hệ quản trị viên để gán trong tab Tài khoản.");
+        }
     }
 
     private void updateSelectedCardInfo() {
@@ -259,6 +281,9 @@ public class AttendancePanel extends JPanel {
         Collections.reverse(sorted);
         sorted.sort(Comparator.comparing(AttendanceRecord::getTimestamp).reversed());
         for (AttendanceRecord r : sorted) {
+            if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(r.getEmployeeId()))) {
+                continue;
+            }
             String empName = employeeProvider.findById(r.getEmployeeId())
                     .map(Employee::getFullName)
                     .orElse(r.getEmployeeId());

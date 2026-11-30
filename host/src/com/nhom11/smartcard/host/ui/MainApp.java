@@ -162,15 +162,26 @@ public class MainApp {
                 lifecycle,
                 accountService::requireAdmin);
 
-        AccessPolicyPanel policyPanel = new AccessPolicyPanel(
-                policyProvider, employeeProvider, accessPanel::refreshData);
+        final AccessPolicyPanel[] policyPanels = new AccessPolicyPanel[2];
+        Runnable afterPolicyChange = () -> {
+            accessPanel.refreshData();
+            if (policyPanels[0] != null) policyPanels[0].refreshData();
+            if (policyPanels[1] != null) policyPanels[1].refreshData();
+        };
+        AccessPolicyPanel rulesPolicyPanel = new AccessPolicyPanel(
+                policyProvider, employeeProvider, afterPolicyChange, AccessPolicyPanel.Mode.RULES_ONLY);
+        AccessPolicyPanel grantsPolicyPanel = new AccessPolicyPanel(
+                policyProvider, employeeProvider, afterPolicyChange, AccessPolicyPanel.Mode.GRANTS_ONLY);
+        policyPanels[0] = rulesPolicyPanel;
+        policyPanels[1] = grantsPolicyPanel;
 
         Runnable refreshAllTabs = () -> {
             attendancePanel.refreshData();
             shiftPanel.refreshData();
             statsPanel.refreshData();
             accessPanel.refreshData();
-            policyPanel.refreshData();
+            rulesPolicyPanel.refreshData();
+            grantsPolicyPanel.refreshData();
         };
 
         JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 4));
@@ -178,7 +189,6 @@ public class MainApp {
         roleBadge.setFont(roleBadge.getFont().deriveFont(Font.BOLD));
         roleBadge.setOpaque(true);
         roleBadge.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
-        JButton logoutTopBtn = new JButton("Đăng xuất");
 
         JButton resetSeedBtn = new JButton("Nạp lại dữ liệu mẫu");
         resetSeedBtn.addActionListener(e -> {
@@ -198,7 +208,6 @@ public class MainApp {
             }
         });
         row1.add(roleBadge);
-        row1.add(logoutTopBtn);
         row1.add(resetSeedBtn);
         row1.add(securityCheck);
         row1.add(modeBadge);
@@ -498,7 +507,10 @@ public class MainApp {
             String currentUser = accountService.currentUser();
             if (currentUser == null) {
                 frame.setTitle("Nhóm 11 — Đăng nhập Hệ thống Thẻ Nhân viên");
-                accessPanel.setAdminAccess(false);
+                topArea.setVisible(false);
+                accessPanel.setScope(false, null);
+                attendancePanel.setScope(false, null);
+                shiftPanel.setScope(false, null);
                 resetSeedBtn.setVisible(false);
                 resetSeedBtn.setEnabled(false);
                 securityCheck.setVisible(false);
@@ -515,6 +527,8 @@ public class MainApp {
             }
 
             boolean admin = accountService.isAdmin();
+            String currentEmpId = accountService.currentEmployeeId();
+            topArea.setVisible(admin);
             if (admin) {
                 frame.setTitle("Nhóm 11 — Giao diện Quản trị (ADMIN: " + currentUser + ")");
                 roleBadge.setText("ADMIN: " + currentUser);
@@ -522,12 +536,12 @@ public class MainApp {
                 roleBadge.setForeground(new Color(30, 64, 175));
             } else {
                 frame.setTitle("Nhóm 11 — Giao diện Người dùng (USER: " + currentUser + ")");
-                roleBadge.setText("USER: " + currentUser);
-                roleBadge.setBackground(new Color(220, 252, 231));
-                roleBadge.setForeground(new Color(22, 101, 52));
             }
 
-            accessPanel.setAdminAccess(admin);
+            attendancePanel.setScope(admin, currentEmpId);
+            shiftPanel.setScope(admin, currentEmpId);
+            accessPanel.setScope(admin, currentEmpId);
+
             resetSeedBtn.setVisible(admin);
             resetSeedBtn.setEnabled(admin);
             securityCheck.setVisible(admin);
@@ -547,9 +561,11 @@ public class MainApp {
             }
             tabs.addTab("US12 · Kiểm soát ra vào", accessPanel);
             if (admin) {
-                tabs.addTab("US01–02 · Quản lý quyền", policyPanel);
-                tabs.addTab("US04 · Quản lý tài khoản", accountPanelRef[0]);
+                tabs.addTab("US01 · Quy tắc cố định", rulesPolicyPanel);
+                tabs.addTab("US02 · Quyền tạm thời", grantsPolicyPanel);
             }
+            tabs.addTab("US04 · Tài khoản", accountPanelRef[0]);
+
             if (prevSelected != null && tabs.indexOfComponent(prevSelected) >= 0) {
                 tabs.setSelectedComponent(prevSelected);
             } else {
@@ -562,13 +578,8 @@ public class MainApp {
             rootLayout.show(rootContainer, "WORKSPACE");
         };
 
-        accountPanelRef[0] = new AccountPanel(accountService, applySessionView);
+        accountPanelRef[0] = new AccountPanel(accountService, employeeProvider, applySessionView);
         loginPanelRef[0] = new LoginPanel(accountService, applySessionView);
-
-        logoutTopBtn.addActionListener(e -> {
-            accountService.logout();
-            applySessionView.run();
-        });
 
         tabs.addChangeListener(e -> {
             java.awt.Component selected = tabs.getSelectedComponent();
@@ -580,8 +591,10 @@ public class MainApp {
                 statsPanel.refreshData();
             } else if (selected == accessPanel) {
                 accessPanel.refreshData();
-            } else if (selected == policyPanel) {
-                policyPanel.refreshData();
+            } else if (selected == rulesPolicyPanel) {
+                rulesPolicyPanel.refreshData();
+            } else if (selected == grantsPolicyPanel) {
+                grantsPolicyPanel.refreshData();
             } else if (selected == accountPanelRef[0]) {
                 accountPanelRef[0].refresh();
             }

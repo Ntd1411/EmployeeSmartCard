@@ -29,8 +29,11 @@ public final class AccountService {
     private String session;
 
     private static final class Account {
-        final String name; final Role role; final byte[] salt; final byte[] hash; final int iterations;
-        Account(String n, Role r, byte[] s, byte[] h, int i) { name=n; role=r; salt=s; hash=h; iterations=i; }
+        final String name; final Role role; final byte[] salt; final byte[] hash; final int iterations; final String employeeId;
+        Account(String n, Role r, byte[] s, byte[] h, int i, String empId) {
+            name = n; role = r; salt = s; hash = h; iterations = i;
+            employeeId = (empId == null || empId.isBlank()) ? null : empId.trim();
+        }
     }
 
     public AccountService(Path file) throws IOException {
@@ -42,7 +45,7 @@ public final class AccountService {
         if (!needsSetup()) throw new IllegalStateException("Đã thiết lập tài khoản.");
         String name = validateName(username); validatePassword(password);
         Map<String,Account> next = new LinkedHashMap<>();
-        next.put(name, makeAccount(name, Role.ADMIN, password));
+        next.put(name, makeAccount(name, Role.ADMIN, password, null));
         persist(next); accounts = next;
     }
     public synchronized boolean login(String username, char[] password) {
@@ -54,6 +57,11 @@ public final class AccountService {
     }
     public synchronized void logout() { session = null; }
     public synchronized String currentUser() { return session; }
+    public synchronized String currentEmployeeId() {
+        if (session == null) return null;
+        Account a = accounts.get(session);
+        return a == null ? null : a.employeeId;
+    }
     public synchronized boolean isAdmin() { return session != null && accounts.containsKey(session) && accounts.get(session).role == Role.ADMIN; }
     public synchronized void requireAdmin() { if (!isAdmin()) throw new SecurityException("Cần đăng nhập tài khoản quản trị."); }
     public synchronized List<String> listUsers() {
@@ -61,22 +69,39 @@ public final class AccountService {
         for (Account a : accounts.values()) result.add(a.name + "\t" + a.role.name());
         return result;
     }
+    public synchronized String employeeIdOf(String username) {
+        requireAdmin();
+        String key = username == null ? null : username.trim();
+        Account a = key == null ? null : accounts.get(key);
+        return a == null ? null : a.employeeId;
+    }
     public synchronized void create(String username, char[] password, Role role) throws IOException {
+        create(username, password, role, null);
+    }
+    public synchronized void create(String username, char[] password, Role role, String employeeId) throws IOException {
         requireAdmin(); String name = validateName(username); validatePassword(password); Objects.requireNonNull(role);
+        String emp = normalizeEmployeeId(employeeId);
         if (accounts.containsKey(name)) throw new IllegalArgumentException("Tài khoản đã tồn tại.");
-        Map<String,Account> next = new LinkedHashMap<>(accounts); next.put(name, makeAccount(name, role, password));
+        Map<String,Account> next = new LinkedHashMap<>(accounts); next.put(name, makeAccount(name, role, password, emp));
         persist(next); accounts=next;
     }
-    /** Update role and optionally password; an empty password keeps the existing hash. */
+    /** Update role and optionally password; keeps existing employee link. */
     public synchronized void update(String username, char[] password, Role role) throws IOException {
+        String key = username == null ? null : username.trim();
+        Account old = key == null ? null : accounts.get(key);
+        update(username, password, role, old == null ? null : old.employeeId);
+    }
+    /** Update role, optional password, and optional linked employeeId. */
+    public synchronized void update(String username, char[] password, Role role, String employeeId) throws IOException {
         requireAdmin(); Objects.requireNonNull(role);
         String key = username == null ? null : username.trim();
         Account old = key == null ? null : accounts.get(key);
         if (old == null) throw new IllegalArgumentException("Không tìm thấy tài khoản.");
         if (old.role == Role.ADMIN && role != Role.ADMIN && adminCount() == 1) throw new IllegalArgumentException("Phải giữ ít nhất một quản trị viên.");
+        String emp = normalizeEmployeeId(employeeId);
         Account changed;
-        if (password != null && password.length > 0) { validatePassword(password); changed=makeAccount(old.name,role,password); }
-        else changed=new Account(old.name,role,old.salt,old.hash,old.iterations);
+        if (password != null && password.length > 0) { validatePassword(password); changed=makeAccount(old.name,role,password,emp); }
+        else changed=new Account(old.name,role,old.salt,old.hash,old.iterations,emp);
         Map<String,Account> next = new LinkedHashMap<>(accounts); next.put(old.name, changed);
         persist(next); accounts=next;
         if (old.name.equals(session) && role != Role.ADMIN) session=null;
@@ -96,8 +121,14 @@ public final class AccountService {
         return value.trim();
     }
     private void validatePassword(char[] value) { if (value==null || value.length<8 || value.length>128) throw new IllegalArgumentException("Mật khẩu cần 8–128 ký tự."); }
-    private Account makeAccount(String name, Role role, char[] password) {
-        byte[] salt=new byte[16]; random.nextBytes(salt); return new Account(name, role, salt, derive(password,salt,ITERATIONS),ITERATIONS);
+    private String normalizeEmployeeId(String value) {
+        if (value == null || value.isBlank()) return null;
+        String trimmed = value.trim();
+        if (!trimmed.matches("[A-Za-z0-9_.-]{2,40}")) throw new IllegalArgumentException("Mã nhân viên không hợp lệ.");
+        return trimmed;
+    }
+    private Account makeAccount(String name, Role role, char[] password, String employeeId) {
+        byte[] salt=new byte[16]; random.nextBytes(salt); return new Account(name, role, salt, derive(password,salt,ITERATIONS),ITERATIONS,employeeId);
     }
     private static byte[] derive(char[] pass, byte[] salt, int iterations) {
         PBEKeySpec spec = new PBEKeySpec(pass,salt,iterations,256);
@@ -111,11 +142,12 @@ public final class AccountService {
             List<String> lines=Files.readAllLines(file,StandardCharsets.UTF_8);
             if(lines.isEmpty() || !HEADER.equals(lines.get(0))) throw new IllegalArgumentException("header");
             for (int i=1;i<lines.size();i++) {
-                String[] p=lines.get(i).split("\\t",-1); if(p.length!=5) throw new IllegalArgumentException("row");
+                String[] p=lines.get(i).split("\\t",-1); if(p.length!=5 && p.length!=6) throw new IllegalArgumentException("row");
                 String name=validateName(new String(Base64.getDecoder().decode(p[0]),StandardCharsets.UTF_8));
                 Role role=Role.valueOf(p[1]); int iter=Integer.parseInt(p[2]);
                 byte[] salt=Base64.getDecoder().decode(p[3]),hash=Base64.getDecoder().decode(p[4]);
-                if(iter<100_000 || iter>2_000_000 || salt.length!=16 || hash.length!=32 || result.putIfAbsent(name,new Account(name,role,salt,hash,iter))!=null) throw new IllegalArgumentException("record");
+                String empId=(p.length==6 && !p[5].isEmpty()) ? normalizeEmployeeId(new String(Base64.getDecoder().decode(p[5]),StandardCharsets.UTF_8)) : null;
+                if(iter<100_000 || iter>2_000_000 || salt.length!=16 || hash.length!=32 || result.putIfAbsent(name,new Account(name,role,salt,hash,iter,empId))!=null) throw new IllegalArgumentException("record");
             }
             if(result.values().stream().noneMatch(a -> a.role==Role.ADMIN)) throw new IllegalArgumentException("missing admin");
         } catch(RuntimeException ex) { throw new IOException("Không đọc được file tài khoản; file không bị ghi đè: "+file,ex); }
@@ -123,7 +155,10 @@ public final class AccountService {
     }
     private void persist(Map<String,Account> values) throws IOException {
         List<String> lines=new ArrayList<>(); lines.add(HEADER);
-        for(Account a:values.values()) lines.add(Base64.getEncoder().encodeToString(a.name.getBytes(StandardCharsets.UTF_8))+"\t"+a.role+"\t"+a.iterations+"\t"+Base64.getEncoder().encodeToString(a.salt)+"\t"+Base64.getEncoder().encodeToString(a.hash));
+        for(Account a:values.values()) {
+            String empEnc = a.employeeId == null ? "" : Base64.getEncoder().encodeToString(a.employeeId.getBytes(StandardCharsets.UTF_8));
+            lines.add(Base64.getEncoder().encodeToString(a.name.getBytes(StandardCharsets.UTF_8))+"\t"+a.role+"\t"+a.iterations+"\t"+Base64.getEncoder().encodeToString(a.salt)+"\t"+Base64.getEncoder().encodeToString(a.hash)+"\t"+empEnc);
+        }
         Files.createDirectories(file.getParent()); Path tmp=Files.createTempFile(file.getParent(),"accounts-",".tmp");
         try { Files.write(tmp,lines,StandardCharsets.UTF_8); try { Files.move(tmp,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING); } catch(AtomicMoveNotSupportedException e) { Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING); } }
         finally { Files.deleteIfExists(tmp); }
