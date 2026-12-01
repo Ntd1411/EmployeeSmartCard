@@ -3,6 +3,7 @@ package com.nhom11.smartcard.host.ui;
 import com.nhom11.smartcard.host.db.SqliteAccessLogRepository;
 import com.nhom11.smartcard.host.db.SqliteAccessPolicyProvider;
 import com.nhom11.smartcard.host.db.SqliteAttendanceRepository;
+import com.nhom11.smartcard.host.db.SqliteCardSecurityRepository;
 import com.nhom11.smartcard.host.db.SqliteDatabase;
 import com.nhom11.smartcard.host.db.SqliteEmployeeProvider;
 import com.nhom11.smartcard.host.db.SqliteVirtualCardProvider;
@@ -18,8 +19,11 @@ import com.nhom11.smartcard.host.provider.SwitchableCardGateway;
 import com.nhom11.smartcard.host.provider.VirtualStoreCardGateway;
 import com.nhom11.smartcard.host.repository.FileAttendanceRepository;
 import com.nhom11.smartcard.host.service.AccessControlService;
+import com.nhom11.smartcard.host.service.CardCryptoService;
+import com.nhom11.smartcard.host.service.CardIssuanceService;
 import com.nhom11.smartcard.host.service.CardLifecycleService;
 import com.nhom11.smartcard.host.service.CardPhotoService;
+import com.nhom11.smartcard.host.service.CardPinService;
 import com.nhom11.smartcard.host.service.AccountService;
 import com.nhom11.smartcard.host.service.AttendanceService;
 import com.nhom11.smartcard.host.service.AttendanceStatisticsService;
@@ -78,11 +82,16 @@ public class MainApp {
         SqliteDatabase db;
         SqliteEmployeeProvider employeeProvider;
         SqliteVirtualCardProvider cardProvider;
+        SqliteCardSecurityRepository securityRepository;
         SqliteAttendanceRepository attendanceRepo;
         SqliteAccessLogRepository accessLogRepo;
         SqliteAccessPolicyProvider policyProvider;
         AccountService accountService;
         CardLifecycleService lifecycle;
+        CardPhotoService cardPhotoService;
+        CardIssuanceService cardIssuanceService;
+        CardPinService cardPinService;
+        CardCryptoService cardCryptoService;
         VirtualStoreCardGateway virtualGateway;
         ApduSimulatorCardGateway apduGateway;
         SwitchableCardGateway switchableGateway;
@@ -90,6 +99,7 @@ public class MainApp {
             db = new SqliteDatabase(dataDir.resolve("smartcard.db"));
             employeeProvider = new SqliteEmployeeProvider(db);
             cardProvider = new SqliteVirtualCardProvider(db);
+            securityRepository = new SqliteCardSecurityRepository(db);
             attendanceRepo = new SqliteAttendanceRepository(db);
             accessLogRepo = new SqliteAccessLogRepository(db);
 
@@ -122,15 +132,21 @@ public class MainApp {
             lifecycle = new CardLifecycleService(cardProvider, accountService::requireAdmin);
             policyProvider = new SqliteAccessPolicyProvider(
                     db, employeeProvider, seedPolicyProvider, accountService::requireAdmin);
+            cardPhotoService = new CardPhotoService(
+                    cardProvider, accountService::requireAdmin, apduGateway);
+            cardIssuanceService = new CardIssuanceService(
+                    employeeProvider, cardProvider, securityRepository, cardPhotoService, accountService::requireAdmin);
+            cardIssuanceService.ensureSeedSecurityProfiles("1234".toCharArray());
+            cardPinService = new CardPinService(
+                    cardProvider, securityRepository, employeeProvider, apduGateway, accountService::requireAdmin);
+            cardCryptoService = new CardCryptoService(
+                    cardProvider, securityRepository, employeeProvider, accountService::requireAdmin);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(null,
                     "Không thể khởi tạo hoặc tải CSDL SQLite. Hãy kiểm tra: " + ex.getMessage(),
                     "Lỗi CSDL SQLite", JOptionPane.ERROR_MESSAGE);
             return;
         }
-
-        CardPhotoService cardPhotoService = new CardPhotoService(
-                cardProvider, accountService::requireAdmin, apduGateway);
 
         AttendanceService attendanceService = new AttendanceService(
                 employeeProvider, cardProvider, attendanceRepo, switchableGateway);
@@ -177,14 +193,54 @@ public class MainApp {
                 employeeProvider, shiftPairingService);
         StatisticsPanel statsPanel = new StatisticsPanel(
                 employeeProvider, statisticsService);
+        final Runnable[] refreshAllTabsRef = new Runnable[1];
+        final CardManagementPanel[] cardPanelRef = new CardManagementPanel[1];
+        final SecuritySimulationPanel[] securityPanelRef = new SecuritySimulationPanel[1];
+        final AccountPanel[] accountPanelRef = new AccountPanel[1];
+
         AccessSimulationPanel accessPanel = new AccessSimulationPanel(
                 employeeProvider, cardProvider, policyProvider, accessControlService,
                 securityCheck::isSelected,
-                attendancePanel::refreshData,
+                () -> {
+                    attendancePanel.refreshData();
+                    if (cardPanelRef[0] != null) {
+                        cardPanelRef[0].refreshData();
+                    }
+                    if (securityPanelRef[0] != null) {
+                        securityPanelRef[0].refreshData();
+                    }
+                },
                 apduGateway,
                 updateSimulatorTrace,
                 lifecycle,
                 accountService::requireAdmin);
+
+        cardPanelRef[0] = new CardManagementPanel(
+                employeeProvider,
+                cardIssuanceService,
+                cardPinService,
+                lifecycle,
+                cardPhotoService,
+                apduGateway,
+                updateSimulatorTrace,
+                () -> {
+                    if (refreshAllTabsRef[0] != null) {
+                        refreshAllTabsRef[0].run();
+                    }
+                    if (accountPanelRef[0] != null) {
+                        accountPanelRef[0].refresh();
+                    }
+                });
+
+        securityPanelRef[0] = new SecuritySimulationPanel(
+                employeeProvider,
+                cardProvider,
+                cardCryptoService,
+                () -> {
+                    if (refreshAllTabsRef[0] != null) {
+                        refreshAllTabsRef[0].run();
+                    }
+                });
 
         final AccessPolicyPanel[] policyPanels = new AccessPolicyPanel[2];
         Runnable afterPolicyChange = () -> {
@@ -204,9 +260,12 @@ public class MainApp {
             shiftPanel.refreshData();
             statsPanel.refreshData();
             accessPanel.refreshData();
+            cardPanelRef[0].refreshData();
+            securityPanelRef[0].refreshData();
             rulesPolicyPanel.refreshData();
             grantsPolicyPanel.refreshData();
         };
+        refreshAllTabsRef[0] = refreshAllTabs;
 
         JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 4));
         JLabel roleBadge = new JLabel("Chưa đăng nhập");
@@ -244,6 +303,7 @@ public class MainApp {
                 }
                 virtualGateway.syncFromRecords(attendanceRepo.findAll());
                 lifecycle.applySavedStates();
+                cardIssuanceService.ensureSeedSecurityProfiles("1234".toCharArray());
                 refreshAllTabs.run();
             }
         });
@@ -266,7 +326,7 @@ public class MainApp {
         readChipBtn.setEnabled(false);
         disconnectBtn.setEnabled(false);
 
-        JTabbedPane tabs = new JTabbedPane();
+        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT);
 
         java.util.function.Supplier<String> resolveFocusedCardId = () -> {
             java.awt.Component selectedComp = tabs.getSelectedComponent();
@@ -275,6 +335,8 @@ public class MainApp {
                 selected = attendancePanel.getSelectedCardId();
             } else if (selectedComp == accessPanel) {
                 selected = accessPanel.getSelectedCardId();
+            } else if (selectedComp == cardPanelRef[0]) {
+                selected = cardPanelRef[0].getSelectedCardId();
             }
             return selected != null ? selected : "CARD-001";
         };
@@ -341,14 +403,18 @@ public class MainApp {
                         modeBadge.setText("Chế độ: Simulator jcsl — Nhiều thẻ (" + host + ":" + port + ")");
                         modeBadge.setForeground(UiTheme.COLOR_ALLOW_FG);
                         updateSimulatorTrace.run();
+                        StringBuilder deployedDetails = new StringBuilder();
+                        deployedDetails.append("Đã nạp và cài đặt thành công ").append(outcome.count)
+                                .append(" thẻ độc lập trên jcsl:\n");
+                        for (VirtualCard vc : cardProvider.findAll()) {
+                            deployedDetails.append("- ").append(vc.getCardId())
+                                    .append(" -> AID ").append(ApduSimulatorCardGateway.formatAidHex(
+                                            ApduSimulatorCardGateway.resolveAppletAid(vc.getCardId())))
+                                    .append(" (").append(vc.getStatus()).append(")\n");
+                        }
                         JOptionPane.showMessageDialog(frame,
-                                "Đã nạp và cài đặt thành công " + outcome.count + " thẻ độc lập trên jcsl:\n"
-                                        + "- CARD-001 -> AID 112233445501 (ACTIVE)\n"
-                                        + "- CARD-002 -> AID 112233445502 (ACTIVE)\n"
-                                        + "- CARD-003 -> AID 112233445503 (LOCKED)\n"
-                                        + "- CARD-004 -> AID 112233445504 (ACTIVE, chưa Verify PIN)\n"
-                                        + "- CARD-005 -> AID 112233445505 (REVOKED)",
-                                "Cài 5 thẻ lên jcsl thành công",
+                                deployedDetails.toString(),
+                                "Cài thẻ lên jcsl thành công",
                                 JOptionPane.INFORMATION_MESSAGE);
                     } else {
                         switchableGateway.useDelegate(virtualGateway);
@@ -460,11 +526,8 @@ public class MainApp {
             String targetCardId = resolveFocusedCardId.get();
             char[] pinChars = pinField.getPassword();
             try {
-                CardGateway.CardGatewayResult res = apduGateway.verifyPin(targetCardId, pinChars);
-                if (res.isSuccess()) {
-                    cardProvider.findByCardId(targetCardId).ifPresent(vc -> vc.setPinVerified(true));
-                    refreshAllTabs.run();
-                }
+                CardPinService.PinActionResult res = cardPinService.verifyPin(targetCardId, pinChars);
+                refreshAllTabs.run();
                 updateSimulatorTrace.run();
                 JOptionPane.showMessageDialog(frame,
                         "Thẻ: " + targetCardId + " (AID " + apduGateway.getActiveAidHex() + ")\n" + res.getMessage(),
@@ -541,7 +604,6 @@ public class MainApp {
         workspacePanel.add(tabs, BorderLayout.CENTER);
 
         final LoginPanel[] loginPanelRef = new LoginPanel[1];
-        final AccountPanel[] accountPanelRef = new AccountPanel[1];
 
         Runnable applySessionView = () -> {
             String currentUser = accountService.currentUser();
@@ -551,6 +613,8 @@ public class MainApp {
                 accessPanel.setScope(false, null);
                 attendancePanel.setScope(false, null);
                 shiftPanel.setScope(false, null);
+                cardPanelRef[0].setScope(false, null);
+                securityPanelRef[0].setScope(false, null);
                 resetSeedBtn.setVisible(false);
                 resetSeedBtn.setEnabled(false);
                 securityCheck.setVisible(false);
@@ -581,6 +645,8 @@ public class MainApp {
             attendancePanel.setScope(admin, currentEmpId);
             shiftPanel.setScope(admin, currentEmpId);
             accessPanel.setScope(admin, currentEmpId);
+            cardPanelRef[0].setScope(admin, currentEmpId);
+            securityPanelRef[0].setScope(admin, currentEmpId);
 
             resetSeedBtn.setVisible(admin);
             resetSeedBtn.setEnabled(admin);
@@ -600,6 +666,8 @@ public class MainApp {
                 tabs.addTab("US13 · Thống kê", statsPanel);
             }
             tabs.addTab("US12 · Kiểm soát ra vào", accessPanel);
+            tabs.addTab("US07·08 · Thẻ & PIN", cardPanelRef[0]);
+            tabs.addTab("US09 · Bảo mật AES/RSA", securityPanelRef[0]);
             if (admin) {
                 tabs.addTab("US01 · Quy tắc cố định", rulesPolicyPanel);
                 tabs.addTab("US02 · Quyền tạm thời", grantsPolicyPanel);
@@ -632,6 +700,10 @@ public class MainApp {
                 statsPanel.refreshData();
             } else if (selected == accessPanel) {
                 accessPanel.refreshData();
+            } else if (selected == cardPanelRef[0]) {
+                cardPanelRef[0].refreshData();
+            } else if (selected == securityPanelRef[0]) {
+                securityPanelRef[0].refreshData();
             } else if (selected == rulesPolicyPanel) {
                 rulesPolicyPanel.refreshData();
             } else if (selected == grantsPolicyPanel) {

@@ -19,8 +19,10 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.concurrent.ExecutionException;
@@ -52,6 +54,8 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
 
     public static final int CLA_PROPRIETARY = 0x80;
     public static final int INS_VERIFY_PIN = 0x20;
+    public static final int INS_CHANGE_PIN = 0x22;
+    public static final int INS_UNBLOCK_PIN = 0x24;
     public static final int INS_SET_CARD_STATUS = 0x30;
     public static final int INS_SET_AREA_MASK = 0x32;
     public static final int INS_GET_CARD_STATUS = 0x34;
@@ -79,7 +83,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
     private boolean multiCardMode;
     private String activeCardId;
     private byte[] activeAid;
-    private byte[] cachedPinBytes;
+    private final Map<String, byte[]> cachedPinsByCard = new HashMap<>();
     private String lastApduSummary = "Chưa kết nối tới Simulator jcsl.";
 
     public ApduSimulatorCardGateway() {
@@ -449,7 +453,13 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             this.multiCardMode = session.multiCardMode;
             this.activeCardId = session.activeCardId;
             this.activeAid = session.activeAid == null ? null : session.activeAid.clone();
-            this.cachedPinBytes = pinCopy;
+            clearAllCachedPins();
+            if (pinCopy != null) {
+                for (VirtualCard vc : cardSnapshot) {
+                    cachedPinsByCard.put(pinCacheKey(vc.getCardId()), pinCopy.clone());
+                }
+                zeroArray(pinCopy);
+            }
             this.lastApduSummary = session.selectTrace;
             return cardSnapshot.size();
         } catch (TimeoutException ex) {
@@ -476,8 +486,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
     }
 
     public synchronized void disconnect() {
-        zeroArray(cachedPinBytes);
-        cachedPinBytes = null;
+        clearAllCachedPins();
         multiCardMode = false;
         activeCardId = null;
         activeAid = null;
@@ -567,8 +576,9 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_VERIFY_PIN, 0x00, 0x00, pinBytes, 0);
             int sw = resp.getSW();
             if (sw == SW_NO_ERROR) {
-                zeroArray(cachedPinBytes);
-                cachedPinBytes = pinBytes.clone();
+                String key = pinCacheKey(cardId);
+                zeroArray(cachedPinsByCard.remove(key));
+                cachedPinsByCard.put(key, pinBytes.clone());
                 return CardGatewayResult.ok("Xác thực PIN trên jcsl thành công (SW=0x9000).");
             }
             return CardGatewayResult.failure(sw, describeStatusWord(sw));
@@ -577,6 +587,93 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         } finally {
             Arrays.fill(pinBytes, (byte) 0);
         }
+    }
+
+    /**
+     * Changes the cardholder PIN on jcsl (INS=0x22) without logging plaintext PIN bytes.
+     */
+    public synchronized CardGatewayResult changePin(String cardId, char[] oldPinChars, char[] newPinChars) {
+        if (!isConnected()) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
+        }
+        if (oldPinChars == null || oldPinChars.length == 0 || oldPinChars.length > 8
+                || newPinChars == null || newPinChars.length < 4 || newPinChars.length > 8) {
+            return CardGatewayResult.failure(0x6700, "Độ dài PIN mới phải từ 4 đến 8 ký tự.");
+        }
+        byte[] payload = new byte[2 + oldPinChars.length + newPinChars.length];
+        byte[] newPinBytes = new byte[newPinChars.length];
+        try {
+            ensureCardSelected(cardId, false);
+            int idx = 0;
+            payload[idx++] = (byte) oldPinChars.length;
+            for (char c : oldPinChars) {
+                payload[idx++] = (byte) (c & 0x7F);
+            }
+            payload[idx++] = (byte) newPinChars.length;
+            for (int i = 0; i < newPinChars.length; i++) {
+                byte b = (byte) (newPinChars[i] & 0x7F);
+                payload[idx++] = b;
+                newPinBytes[i] = b;
+            }
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_CHANGE_PIN, 0x00, 0x00, payload, 0);
+            int sw = resp.getSW();
+            if (sw == SW_NO_ERROR) {
+                String key = pinCacheKey(cardId);
+                zeroArray(cachedPinsByCard.remove(key));
+                cachedPinsByCard.put(key, newPinBytes.clone());
+                return CardGatewayResult.ok("Đổi mã PIN trên jcsl thành công (SW=0x9000).");
+            }
+            if (sw == 0x6D00) {
+                return CardGatewayResult.failure(sw,
+                        "Applet trên jcsl chưa hỗ trợ lệnh đổi PIN (INS=0x22, SW=0x6D00). Hãy rebuild smartcard.cap.");
+            }
+            return CardGatewayResult.failure(sw, describeStatusWord(sw));
+        } catch (CardException ex) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Lỗi truyền APDU: " + ex.getMessage());
+        } finally {
+            Arrays.fill(payload, (byte) 0);
+            Arrays.fill(newPinBytes, (byte) 0);
+        }
+    }
+
+    /**
+     * Unblocks and resets the cardholder PIN on jcsl (INS=0x24) without logging plaintext PIN bytes.
+     */
+    public synchronized CardGatewayResult unblockPin(String cardId, char[] newPinChars) {
+        if (!isConnected()) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
+        }
+        if (newPinChars == null || newPinChars.length < 4 || newPinChars.length > 8) {
+            return CardGatewayResult.failure(0x6700, "Độ dài PIN mới phải từ 4 đến 8 ký tự.");
+        }
+        byte[] payload = new byte[1 + newPinChars.length];
+        try {
+            ensureCardSelected(cardId, false);
+            payload[0] = (byte) newPinChars.length;
+            for (int i = 0; i < newPinChars.length; i++) {
+                payload[1 + i] = (byte) (newPinChars[i] & 0x7F);
+            }
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_UNBLOCK_PIN, 0x00, 0x00, payload, 0);
+            int sw = resp.getSW();
+            if (sw == SW_NO_ERROR) {
+                clearCachedPin(cardId);
+                return CardGatewayResult.ok("Mở khóa và đặt lại PIN trên jcsl thành công (SW=0x9000).");
+            }
+            if (sw == 0x6D00) {
+                return CardGatewayResult.failure(sw,
+                        "Applet trên jcsl chưa hỗ trợ lệnh mở khóa PIN (INS=0x24, SW=0x6D00). Hãy rebuild smartcard.cap.");
+            }
+            return CardGatewayResult.failure(sw, describeStatusWord(sw));
+        } catch (CardException ex) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Lỗi truyền APDU: " + ex.getMessage());
+        } finally {
+            Arrays.fill(payload, (byte) 0);
+        }
+    }
+
+    /** Clears the cached PIN for a single virtual card (or default single-card slot). */
+    public synchronized void clearCachedPin(String cardId) {
+        zeroArray(cachedPinsByCard.remove(pinCacheKey(cardId)));
     }
 
     public synchronized CardGatewayResult setCardStatus(CardStatus status) {
@@ -1049,7 +1146,8 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             int sw,
             byte[] respData) {
         String cmdPayload;
-        if ((ins & 0xFF) == INS_VERIFY_PIN) {
+        int insCode = ins & 0xFF;
+        if (insCode == INS_VERIFY_PIN || insCode == INS_CHANGE_PIN || insCode == INS_UNBLOCK_PIN) {
             cmdPayload = "[REDACTED]";
         } else if (data == null || data.length == 0) {
             cmdPayload = "[]";
@@ -1130,13 +1228,28 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         activeAid = targetAid;
         activeCardId = normalizedCardId;
 
-        if (allowAutoVerifyPin && cachedPinBytes != null && shouldAutoVerifyPin(normalizedCardId)) {
-            ResponseAPDU pinResp = transmit(CLA_PROPRIETARY, INS_VERIFY_PIN, 0x00, 0x00, cachedPinBytes, 0);
+        byte[] cardCachedPin = cachedPinsByCard.get(pinCacheKey(normalizedCardId));
+        if (allowAutoVerifyPin && cardCachedPin != null && shouldAutoVerifyPin(normalizedCardId)) {
+            ResponseAPDU pinResp = transmit(CLA_PROPRIETARY, INS_VERIFY_PIN, 0x00, 0x00, cardCachedPin, 0);
             if (pinResp.getSW() != SW_NO_ERROR && pinResp.getSW() != SW_CARD_LOCKED_OR_REVOKED) {
                 lastApduSummary = formatApduSummary(CLA_PROPRIETARY, INS_VERIFY_PIN, 0x00, 0x00,
-                        cachedPinBytes, pinResp.getSW(), pinResp.getData());
+                        cardCachedPin, pinResp.getSW(), pinResp.getData());
             }
         }
+    }
+
+    private String pinCacheKey(String cardId) {
+        if (cardId == null || cardId.isBlank()) {
+            return "__SINGLE__";
+        }
+        return cardId.trim().toUpperCase(Locale.ROOT);
+    }
+
+    private void clearAllCachedPins() {
+        for (byte[] buf : cachedPinsByCard.values()) {
+            zeroArray(buf);
+        }
+        cachedPinsByCard.clear();
     }
 
     private boolean shouldAutoVerifyPin(String cardId) {

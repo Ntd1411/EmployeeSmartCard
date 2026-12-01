@@ -98,6 +98,20 @@
 
 ---
 
+## [2026-12-01]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Rà soát codebase hiện tại và lập kế hoạch triển khai chi tiết cho `US07`, `US08`, `US09` | ✅ Done | Tạo `docs/ke-hoach-us07-us09.md` (kiểm kê hiện trạng Applet/SQLite/Host, thiết kế mở rộng 2 bảng SQLite `card_security_profiles` & `security_test_logs`, bảng lệnh APDU `0x22`/`0x24`/`0x60..0x66`, thiết kế chi tiết `US07`–`US09`, lộ trình 14 ngày và ma trận 16 test case) | 15m |
+| Antigravity | Rà soát và chỉnh sửa kế hoạch `US07`–`US09` đối chiếu trực tiếp với code hiện có trước khi lập trình | ✅ Done | Cập nhật `docs/ke-hoach-us07-us09.md`: chuẩn hóa mô hình KEK–DEK phân biệt giả mạo AES với lệch hồ sơ `US05`, khóa bypass checkbox ở `AccessSimulationPanel`, sửa thiết kế `cachedPinsByCard` ở `ApduSimulatorCardGateway`, hỗ trợ lịch sử thẻ `REVOKED` ở `US07`, đồng bộ `SCROLL_TAB_LAYOUT` và chuẩn test Java thuần không JUnit | 10m |
+| Antigravity | Triển khai Giai đoạn 1 (`SQLite + US07 + US08`): mở rộng CSDL, tạo & quản lý thẻ ảo, xác thực/đổi/mở khóa PIN | ✅ Done | Thêm `SecurityOperation`, `SecurityOutcome`, `CardSecurityProfile`, `SecurityTestLog`; thêm 2 bảng `card_security_profiles` & `security_test_logs` trong `SqliteDatabase` và `SqliteCardSecurityRepository`; thêm `AesCardCipher` (PBKDF2 + KEK–DEK AES-GCM), `RsaCardAuthenticator`, `CardIssuanceService`, `CardPinService`; nâng cấp `SqliteVirtualCardProvider.updateVerificationFlags`, `CardLifecycleService`, `ApduSimulatorCardGateway` (`cachedPinsByCard`, `changePin`/`unblockPin`), `AccessSimulationPanel` (khóa checkbox giả lập), `PinDialog`, `CardManagementPanel` (`US07·08 · Thẻ & PIN`) và nối `MainApp`; tạo `CardIssuanceServiceTest` (18/18 pass) & `CardPinServiceTest` (22/22 pass); chạy lại 10/10 bộ test không phụ thuộc simulator đều đạt 100% (`AttendanceAndAccessTest` 25/28 do máy hiện thiếu `JC_HOME_SIMULATOR`) | 40m |
+| Antigravity | Triển khai Giai đoạn 2 (`US09`): bảo mật AES-GCM, xác thực RSA-2048 và kịch bản phát hiện giả mạo | ✅ Done | Thêm `CardCryptoService` (xác minh 2 lớp AES-GCM + Challenge-Response RSA-2048, đồng bộ hồ sơ `US05`, 3 kịch bản thử nghiệm giả mạo RSA/AES/tráo thẻ); tạo `SecuritySimulationPanel` (`US09 · Bảo mật AES/RSA`) và nối vào `MainApp`; tạo `CardCryptoSecurityTest` (28/28 pass); cập nhật `docs/phan-cong-cong-viec.md`; chạy lại 11/11 bộ test không phụ thuộc simulator đạt 100% (`AttendanceAndAccessTest` 25/28 trên máy thiếu `JC_HOME_SIMULATOR`) | 25m |
+| Antigravity | Kiểm tra rà soát cuối cùng toàn repo (`git diff --check`, luồng ảnh thẻ cấp lại, hồi quy toàn bộ) | ✅ Done | Nâng cấp `CardPhotoService.findCardIdForEmployee` ưu tiên thẻ `ACTIVE > LOCKED > REVOKED` (tránh chọn nhầm thẻ cũ đã thu hồi khi xem ảnh bên `AccountPanel`); kiểm tra `git diff --check` sạch; biên dịch và chạy lại đủ 11/11 bộ test không phụ thuộc simulator đạt 100% | 5m |
+
+**Tổng kết ngày:** Đã hoàn thành lập kế hoạch, rà soát và triển khai trọn vẹn `US07`–`US09` phía ứng dụng Host/SQLite (tạo & quản lý thẻ ảo, xác thực/đổi/khóa PIN 3 lần sai, bảo mật AES-GCM + RSA-2048 chống giả mạo và 3 bộ test mới đạt 100%). Phần đồng bộ APDU mở rộng trên `EmployeeCardApplet` (`0x22`, `0x24`, `0x60..0x66`) chưa sửa do máy hiện tại chưa cài JCDK (`JC_TOOLS_HOME`) để build lại `smartcard.cap`.
+
+---
+
 ## [YYYY-MM-DD]
 
 | Member | Task | Status | Output | Time |

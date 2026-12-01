@@ -112,8 +112,34 @@ public final class SqliteDatabase {
                     + "reason_detail TEXT NOT NULL, "
                     + "matched_rule_id TEXT"
                     + ")",
+            "CREATE TABLE IF NOT EXISTS card_security_profiles ("
+                    + "card_id TEXT PRIMARY KEY REFERENCES virtual_cards(card_id) ON DELETE CASCADE, "
+                    + "pin_salt_b64 TEXT NOT NULL, "
+                    + "pin_hash_b64 TEXT NOT NULL, "
+                    + "pin_tries_remaining INTEGER NOT NULL DEFAULT 3, "
+                    + "pin_locked INTEGER NOT NULL DEFAULT 0, "
+                    + "aes_salt_b64 TEXT NOT NULL, "
+                    + "wrapped_dek_iv_b64 TEXT NOT NULL, "
+                    + "wrapped_dek_b64 TEXT NOT NULL, "
+                    + "profile_iv_b64 TEXT NOT NULL, "
+                    + "encrypted_profile_b64 TEXT NOT NULL, "
+                    + "rsa_public_key_b64 TEXT NOT NULL, "
+                    + "rsa_private_key_iv_b64 TEXT NOT NULL, "
+                    + "rsa_private_key_wrapped_b64 TEXT NOT NULL, "
+                    + "updated_at TEXT NOT NULL"
+                    + ")",
+            "CREATE TABLE IF NOT EXISTS security_test_logs ("
+                    + "seq INTEGER PRIMARY KEY AUTOINCREMENT, "
+                    + "log_id TEXT NOT NULL UNIQUE, "
+                    + "card_id TEXT NOT NULL, "
+                    + "operation TEXT NOT NULL, "
+                    + "outcome TEXT NOT NULL, "
+                    + "detail TEXT NOT NULL, "
+                    + "created_at TEXT NOT NULL"
+                    + ")",
             "CREATE INDEX IF NOT EXISTS idx_attendance_emp_time ON attendance_records(employee_id, event_timestamp)",
-            "CREATE INDEX IF NOT EXISTS idx_access_logs_time ON access_logs(attempt_time)"
+            "CREATE INDEX IF NOT EXISTS idx_access_logs_time ON access_logs(attempt_time)",
+            "CREATE INDEX IF NOT EXISTS idx_security_logs_card_time ON security_test_logs(card_id, created_at)"
         };
         try (Connection conn = openConnection(); Statement st = conn.createStatement()) {
             for (String sql : ddl) {

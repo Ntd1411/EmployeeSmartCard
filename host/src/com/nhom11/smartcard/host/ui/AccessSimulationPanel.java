@@ -208,6 +208,10 @@ public class AccessSimulationPanel extends JPanel {
         form.add(quickControlLabel, gbc);
 
         quickPanel.add(quickStatusCombo);
+        quickPinBox.setEnabled(false);
+        quickPinBox.setToolTipText("Trạng thái PIN được quản lý thực qua tab US07·08 · Thẻ & PIN");
+        quickCryptoBox.setEnabled(false);
+        quickCryptoBox.setToolTipText("Trạng thái AES/RSA được xác minh qua US09");
         quickPanel.add(quickPinBox);
         quickPanel.add(quickCryptoBox);
         JButton applyCardBtn = new JButton("Áp dụng trạng thái thẻ");
@@ -291,9 +295,11 @@ public class AccessSimulationPanel extends JPanel {
                 lifecycle.changeStatus(card.getCardId(), targetStatus, syncHook);
             } else {
                 card.setStatus(targetStatus);
+                if (targetStatus != CardStatus.ACTIVE) {
+                    card.setPinVerified(false);
+                    card.setCryptoVerified(false);
+                }
             }
-            card.setPinVerified(targetStatus == CardStatus.ACTIVE && quickPinBox.isSelected());
-            card.setCryptoVerified(quickCryptoBox.isSelected());
             refreshData();
             onCardStateChanged.run();
             String scope = syncedChip ? "jcsl và host" : "host";
