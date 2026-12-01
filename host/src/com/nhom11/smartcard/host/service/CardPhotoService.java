@@ -143,18 +143,28 @@ public final class CardPhotoService {
         return Optional.of(Files.readAllBytes(file));
     }
 
-    /** Finds the first virtual card ID linked to an employee (helper for US05 employee profiles). */
+    /** Finds the preferred virtual card ID linked to an employee (ACTIVE > LOCKED > REVOKED). */
     public Optional<String> findCardIdForEmployee(String employeeId) {
         if (employeeId == null || employeeId.isBlank()) {
             return Optional.empty();
         }
         String target = employeeId.trim();
+        String lockedFallback = null;
+        String revokedFallback = null;
         for (VirtualCard card : cards.findAll()) {
-            if (target.equals(card.getEmployeeId())) {
+            if (!target.equals(card.getEmployeeId())) {
+                continue;
+            }
+            if (card.getStatus() == CardStatus.ACTIVE) {
                 return Optional.of(card.getCardId());
             }
+            if (card.getStatus() == CardStatus.LOCKED && lockedFallback == null) {
+                lockedFallback = card.getCardId();
+            } else if (revokedFallback == null) {
+                revokedFallback = card.getCardId();
+            }
         }
-        return Optional.empty();
+        return Optional.ofNullable(lockedFallback != null ? lockedFallback : revokedFallback);
     }
 
     /** Decodes JPEG bytes into a proportionally scaled Swing {@link ImageIcon}. */

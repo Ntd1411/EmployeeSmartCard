@@ -60,9 +60,9 @@
 | `US04` | Đăng nhập và quản lý tài khoản | Vũ Quốc An | CT070201 | 3 | Tuần 1 | Đăng nhập/đăng xuất; chức năng quản trị chỉ hiện cho tài khoản có quyền | Hoàn thành (PR #3) |
 | `US05` | Quản lý hồ sơ nhân viên (thêm, sửa, xóa, tìm kiếm) | Phạm Hoa Nhi | CT070236 | 5 | Tuần 1 | CRUD nhân viên và tìm kiếm; thông tin hiển thị thống nhất | Chưa bắt đầu |
 | `US06` | Xem lịch sử chấm công và xuất báo cáo | Phạm Hoa Nhi | CT070236 | 3 | Tuần 2 | Xem/lọc lịch sử theo nhân viên/ngày; xuất bảng dữ liệu CSV | Chưa bắt đầu |
-| `US07` | Tạo và quản lý thẻ nhân viên mô phỏng | Nguyễn Huy Hoàng | CT070221 | 5 | Tuần 1 | Tạo thẻ ảo gắn nhân viên, hiển thị mã thẻ và trạng thái; không dùng phần cứng | Chưa bắt đầu |
-| `US08` | Xác thực thẻ bằng mã PIN | Nguyễn Huy Hoàng | CT070221 | 3 | Tuần 1 | Nhập PIN để xác thực thẻ ảo; từ chối khi PIN sai | Chưa bắt đầu |
-| `US09` | Mô phỏng bảo mật thẻ bằng AES và RSA | Nguyễn Huy Hoàng | CT070221 | 5 | Tuần 2 | Mã hóa/xác minh bằng AES và RSA trong mô phỏng; phát hiện dữ liệu sai hoặc giả mạo theo kịch bản thử nghiệm | Chưa bắt đầu |
+| `US07` | Tạo và quản lý thẻ nhân viên mô phỏng | Nguyễn Huy Hoàng | CT070221 | 5 | Tuần 1 | Tạo thẻ ảo gắn nhân viên, hiển thị mã thẻ và trạng thái; không dùng phần cứng | Hoàn thành (Host/SQLite) |
+| `US08` | Xác thực thẻ bằng mã PIN | Nguyễn Huy Hoàng | CT070221 | 3 | Tuần 1 | Nhập PIN để xác thực thẻ ảo; từ chối khi PIN sai | Hoàn thành (Host/SQLite) |
+| `US09` | Mô phỏng bảo mật thẻ bằng AES và RSA | Nguyễn Huy Hoàng | CT070221 | 5 | Tuần 2 | Mã hóa/xác minh bằng AES và RSA trong mô phỏng; phát hiện dữ liệu sai hoặc giả mạo theo kịch bản thử nghiệm | Hoàn thành (Host/SQLite) |
 | `US10` | Chấm công vào ca, ra ca | Nguyễn Tuấn Dũng | CT070212 | 5 | Tuần 1 | Ghi check-in/check-out hợp lệ và lưu thời điểm vào hệ thống | Hoàn thành |
 | `US11` | Tự động tính thời gian làm việc | Nguyễn Tuấn Dũng | CT070212 | 3 | Tuần 2 | Tính số giờ từ cặp vào-ra và xử lý ca thiếu dữ liệu | Hoàn thành |
 | `US12` | Mô phỏng kiểm soát ra vào khu vực | Nguyễn Tuấn Dũng | CT070212 | 5 | Tuần 2 | Nhập/chọn thẻ ảo, khu vực, thời điểm; trả kết quả cho phép/từ chối theo quyền và trạng thái thẻ | Hoàn thành |
@@ -152,13 +152,13 @@
 #### Danh sách User Story được giao
 
 **Tuần 1 (Sprint 1 — 8 SP):**
-- [ ] **`US07` — Tạo và quản lý thẻ nhân viên mô phỏng (`5 SP`)**
+- [x] **`US07` — Tạo và quản lý thẻ nhân viên mô phỏng (`5 SP`)**
   - *Tiêu chí nghiệm thu:* Tạo thẻ ảo gắn nhân viên, hiển thị mã thẻ và trạng thái; không dùng phần cứng.
-- [ ] **`US08` — Xác thực thẻ bằng mã PIN (`3 SP`)**
+- [x] **`US08` — Xác thực thẻ bằng mã PIN (`3 SP`)**
   - *Tiêu chí nghiệm thu:* Nhập PIN để xác thực thẻ ảo; từ chối khi PIN sai.
 
 **Tuần 2 (Sprint 2 — 5 SP):**
-- [ ] **`US09` — Mô phỏng bảo mật thẻ bằng AES và RSA (`5 SP`)**
+- [x] **`US09` — Mô phỏng bảo mật thẻ bằng AES và RSA (`5 SP`)**
   - *Tiêu chí nghiệm thu:* Mã hóa/xác minh bằng AES và RSA trong mô phỏng; phát hiện dữ liệu sai hoặc giả mạo theo kịch bản thử nghiệm.
 
 #### Lịch trình 14 ngày

@@ -74,14 +74,46 @@ public final class SqliteVirtualCardProvider implements VirtualCardProvider {
     }
 
     public synchronized void updateStatus(String cardId, CardStatus status, boolean pinVerified) {
-        String sql = "UPDATE virtual_cards SET status = ?, pin_verified = ? WHERE card_id = ?";
+        VirtualCard existing = cache.get(cardId);
+        boolean crypto = existing != null && status != CardStatus.REVOKED && existing.isCryptoVerified();
+        String sql = "UPDATE virtual_cards SET status = ?, pin_verified = ?, crypto_verified = ? WHERE card_id = ?";
         try (Connection conn = db.openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, status.name());
             ps.setInt(2, pinVerified ? 1 : 0);
-            ps.setString(3, cardId);
+            ps.setInt(3, crypto ? 1 : 0);
+            ps.setString(4, cardId);
             ps.executeUpdate();
+            if (existing != null) {
+                existing.setStatus(status);
+                existing.setPinVerified(pinVerified);
+                existing.setCryptoVerified(crypto);
+            }
         } catch (SQLException ex) {
             throw new IllegalStateException("Lỗi cập nhật trạng thái thẻ trong SQLite: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Persists PIN and AES/RSA verification flags for a card and updates the live cache.
+     */
+    public synchronized void updateVerificationFlags(String cardId, boolean pinVerified, boolean cryptoVerified) {
+        if (cardId == null || cardId.isBlank()) {
+            return;
+        }
+        String key = cardId.trim();
+        String sql = "UPDATE virtual_cards SET pin_verified = ?, crypto_verified = ? WHERE card_id = ?";
+        try (Connection conn = db.openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setInt(1, pinVerified ? 1 : 0);
+            ps.setInt(2, cryptoVerified ? 1 : 0);
+            ps.setString(3, key);
+            ps.executeUpdate();
+            VirtualCard existing = cache.get(key);
+            if (existing != null) {
+                existing.setPinVerified(pinVerified);
+                existing.setCryptoVerified(cryptoVerified);
+            }
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Lỗi cập nhật cờ xác thực thẻ trong SQLite: " + ex.getMessage(), ex);
         }
     }
 

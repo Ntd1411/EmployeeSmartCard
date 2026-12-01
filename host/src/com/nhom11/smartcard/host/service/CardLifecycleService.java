@@ -97,7 +97,12 @@ public final class CardLifecycleService {
         }
         saved = next;
         card.setStatus(target);
-        if (target != CardStatus.ACTIVE) card.setPinVerified(false);
+        if (target != CardStatus.ACTIVE) {
+            card.setPinVerified(false);
+        }
+        if (target == CardStatus.REVOKED) {
+            card.setCryptoVerified(false);
+        }
     }
 
     private Map<String, CardStatus> read() throws IOException {
