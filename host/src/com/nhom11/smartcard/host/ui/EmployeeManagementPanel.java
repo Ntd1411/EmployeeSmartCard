@@ -1,0 +1,468 @@
+package com.nhom11.smartcard.host.ui;
+
+import com.nhom11.smartcard.host.model.Employee;
+import com.nhom11.smartcard.host.model.VirtualCard;
+import com.nhom11.smartcard.host.provider.VirtualCardProvider;
+import com.nhom11.smartcard.host.service.CardPhotoService;
+import com.nhom11.smartcard.host.service.EmployeeManagementService;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.GridLayout;
+import java.awt.Insets;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTable;
+import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+import javax.swing.table.DefaultTableModel;
+
+/**
+ * Swing panel for US05: employee profile management (CRUD, search, and 16 KiB card photo view/upload).
+ */
+public final class EmployeeManagementPanel extends JPanel {
+
+    private final EmployeeManagementService employeeService;
+    private final VirtualCardProvider cardProvider;
+    private final CardPhotoService photoService;
+    private final Runnable onEmployeesChanged;
+
+    private final JTextField searchField = new JTextField(18);
+    private final JComboBox<String> statusFilterCombo = new JComboBox<>(
+            new String[] { "Tất cả trạng thái", "Đang làm việc", "Ngừng làm việc" });
+    private final JButton addBtn = new JButton("Thêm nhân viên");
+    private final JButton editBtn = new JButton("Sửa hồ sơ");
+    private final JButton toggleActiveBtn = new JButton("Ngừng / Kích hoạt");
+    private final JButton deleteBtn = new JButton("Xóa nhân viên");
+
+    private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
+            "Mã NV", "Họ tên", "Phòng ban", "Chức vụ", "Trạng thái", "Thẻ liên kết");
+    private final JTable table = new JTable(tableModel);
+    private final List<Employee> visibleEmployees = new ArrayList<>();
+
+    private final JLabel detailIdLabel = new JLabel("-");
+    private final JLabel detailNameLabel = new JLabel("-");
+    private final JLabel detailDeptLabel = new JLabel("-");
+    private final JLabel detailPosLabel = new JLabel("-");
+    private final JLabel detailStatusLabel = new JLabel("-");
+    private final JLabel detailCardLabel = new JLabel("-");
+    private final EmployeePhotoWidget photoWidget;
+    private final JLabel statusBanner = new JLabel("Quản lý hồ sơ nhân viên (US05).");
+
+    private boolean adminScope = false;
+
+    public EmployeeManagementPanel(
+            EmployeeManagementService employeeService,
+            VirtualCardProvider cardProvider,
+            CardPhotoService photoService,
+            Runnable onGatewayActivity,
+            Runnable onEmployeesChanged) {
+        this.employeeService = employeeService;
+        this.cardProvider = cardProvider;
+        this.photoService = photoService;
+        this.onEmployeesChanged = onEmployeesChanged;
+        this.photoWidget = photoService != null
+                ? new EmployeePhotoWidget(photoService, () -> {
+                    onGatewayActivity.run();
+                    onEmployeesChanged.run();
+                })
+                : null;
+
+        setLayout(new BorderLayout(8, 8));
+        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+        add(buildToolbar(), BorderLayout.NORTH);
+        add(buildCenterArea(), BorderLayout.CENTER);
+        statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
+        UiTheme.setNeutralBanner(statusBanner, "Chọn nhân viên để xem chi tiết, cập nhật hồ sơ hoặc nạp ảnh thẻ.");
+        add(statusBanner, BorderLayout.SOUTH);
+
+        refreshData();
+    }
+
+    /** Restricts write controls to ADMIN sessions. */
+    public void setScope(boolean admin) {
+        this.adminScope = admin;
+        addBtn.setEnabled(admin);
+        editBtn.setEnabled(admin);
+        toggleActiveBtn.setEnabled(admin);
+        deleteBtn.setEnabled(admin);
+        refreshData();
+    }
+
+    /** Reloads employee rows from SQLite while keeping selection when possible. */
+    public void refreshData() {
+        String prevId = getSelectedEmployeeId();
+        visibleEmployees.clear();
+        tableModel.setRowCount(0);
+
+        String keyword = searchField.getText();
+        Boolean activeFilter = resolveActiveFilter();
+        List<Employee> list = employeeService.search(keyword, activeFilter);
+        for (Employee emp : list) {
+            visibleEmployees.add(emp);
+            tableModel.addRow(new Object[] {
+                emp.getEmployeeId(),
+                emp.getFullName(),
+                emp.getDepartment(),
+                emp.getPosition(),
+                emp.isActive() ? "Đang làm việc" : "Ngừng làm việc",
+                describeLinkedCards(emp.getEmployeeId())
+            });
+        }
+
+        int targetRow = -1;
+        if (prevId != null) {
+            for (int i = 0; i < visibleEmployees.size(); i++) {
+                if (prevId.equals(visibleEmployees.get(i).getEmployeeId())) {
+                    targetRow = i;
+                    break;
+                }
+            }
+        }
+        if (targetRow >= 0) {
+            table.setRowSelectionInterval(targetRow, targetRow);
+        } else if (!visibleEmployees.isEmpty()) {
+            table.setRowSelectionInterval(0, 0);
+        }
+        updateSelectedDetails();
+    }
+
+    private JPanel buildToolbar() {
+        JPanel wrapper = new JPanel(new GridLayout(0, 1, 4, 4));
+        wrapper.setBorder(BorderFactory.createTitledBorder("US05 — Quản lý hồ sơ nhân viên"));
+
+        JPanel searchRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        searchRow.add(new JLabel("Tìm kiếm:"));
+        searchField.setToolTipText("Nhập mã NV, họ tên, phòng ban hoặc chức vụ");
+        searchField.addActionListener(e -> refreshData());
+        searchRow.add(searchField);
+        searchRow.add(new JLabel("Trạng thái:"));
+        statusFilterCombo.addActionListener(e -> refreshData());
+        searchRow.add(statusFilterCombo);
+
+        JButton searchBtn = new JButton("Tìm kiếm");
+        searchBtn.addActionListener(e -> refreshData());
+        JButton clearBtn = new JButton("Xóa lọc");
+        clearBtn.addActionListener(e -> {
+            searchField.setText("");
+            statusFilterCombo.setSelectedIndex(0);
+            refreshData();
+        });
+        searchRow.add(searchBtn);
+        searchRow.add(clearBtn);
+
+        JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        addBtn.addActionListener(e -> openEmployeeDialog(null));
+        editBtn.addActionListener(e -> {
+            Employee selected = getSelectedEmployee();
+            if (selected == null) {
+                UiTheme.setBanner(statusBanner, false, "Vui lòng chọn một nhân viên cần sửa.");
+                return;
+            }
+            openEmployeeDialog(selected);
+        });
+        toggleActiveBtn.addActionListener(e -> toggleSelectedEmployeeActive());
+        deleteBtn.addActionListener(e -> deleteSelectedEmployee());
+
+        actionRow.add(addBtn);
+        actionRow.add(editBtn);
+        actionRow.add(toggleActiveBtn);
+        actionRow.add(deleteBtn);
+
+        wrapper.add(searchRow);
+        wrapper.add(actionRow);
+        return wrapper;
+    }
+
+    private JSplitPane buildCenterArea() {
+        UiTheme.styleTable(table);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.getSelectionModel().addListSelectionListener(e -> {
+            if (!e.getValueIsAdjusting()) {
+                updateSelectedDetails();
+            }
+        });
+        JScrollPane tableScroll = new JScrollPane(table);
+        tableScroll.setBorder(BorderFactory.createTitledBorder("Danh sách nhân viên"));
+
+        JPanel rightPanel = new JPanel(new BorderLayout(8, 8));
+        rightPanel.setPreferredSize(new Dimension(380, 0));
+
+        JPanel infoCard = new JPanel(new GridBagLayout());
+        infoCard.setBorder(BorderFactory.createTitledBorder("Chi tiết hồ sơ nhân viên"));
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(4, 6, 4, 6);
+        gbc.anchor = GridBagConstraints.WEST;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+
+        addDetailRow(infoCard, gbc, 0, "Mã nhân viên:", detailIdLabel);
+        addDetailRow(infoCard, gbc, 1, "Họ và tên:", detailNameLabel);
+        addDetailRow(infoCard, gbc, 2, "Phòng ban:", detailDeptLabel);
+        addDetailRow(infoCard, gbc, 3, "Chức vụ:", detailPosLabel);
+        addDetailRow(infoCard, gbc, 4, "Trạng thái:", detailStatusLabel);
+        addDetailRow(infoCard, gbc, 5, "Thẻ gắn kết:", detailCardLabel);
+
+        rightPanel.add(infoCard, BorderLayout.NORTH);
+        if (photoWidget != null) {
+            rightPanel.add(photoWidget, BorderLayout.CENTER);
+        }
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableScroll, rightPanel);
+        split.setResizeWeight(0.62);
+        return split;
+    }
+
+    private static void addDetailRow(JPanel panel, GridBagConstraints gbc, int row, String label, JLabel value) {
+        gbc.gridx = 0;
+        gbc.gridy = row;
+        gbc.weightx = 0.0;
+        panel.add(new JLabel(label), gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1.0;
+        value.setFont(value.getFont().deriveFont(Font.BOLD));
+        panel.add(value, gbc);
+    }
+
+    private void updateSelectedDetails() {
+        Employee emp = getSelectedEmployee();
+        if (emp == null) {
+            detailIdLabel.setText("-");
+            detailNameLabel.setText("-");
+            detailDeptLabel.setText("-");
+            detailPosLabel.setText("-");
+            detailStatusLabel.setText("-");
+            detailCardLabel.setText("-");
+            if (photoWidget != null) {
+                photoWidget.setTargetCard(null, false);
+            }
+            return;
+        }
+
+        detailIdLabel.setText(emp.getEmployeeId());
+        detailNameLabel.setText(emp.getFullName());
+        detailDeptLabel.setText(emp.getDepartment());
+        detailPosLabel.setText(emp.getPosition());
+        detailStatusLabel.setText(emp.isActive() ? "Đang làm việc" : "Ngừng làm việc");
+        detailCardLabel.setText(describeLinkedCards(emp.getEmployeeId()));
+
+        if (photoWidget != null) {
+            String cardId = photoService.findCardIdForEmployee(emp.getEmployeeId()).orElse(null);
+            photoWidget.setTargetCard(cardId, adminScope && cardId != null);
+        }
+    }
+
+    private void openEmployeeDialog(Employee existing) {
+        boolean isEdit = existing != null;
+        JTextField idField = new JTextField(isEdit ? existing.getEmployeeId() : suggestNextEmployeeId());
+        idField.setEditable(!isEdit);
+        JTextField nameField = new JTextField(isEdit ? existing.getFullName() : "");
+        JTextField deptField = new JTextField(isEdit ? existing.getDepartment() : "");
+        JTextField posField = new JTextField(isEdit ? existing.getPosition() : "");
+        JCheckBox activeCheck = new JCheckBox("Đang làm việc", !isEdit || existing.isActive());
+
+        JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
+        form.add(new JLabel("Mã nhân viên:"));
+        form.add(idField);
+        form.add(new JLabel("Họ và tên:"));
+        form.add(nameField);
+        form.add(new JLabel("Phòng ban:"));
+        form.add(deptField);
+        form.add(new JLabel("Chức vụ:"));
+        form.add(posField);
+        form.add(new JLabel("Trạng thái:"));
+        form.add(activeCheck);
+
+        int option = JOptionPane.showConfirmDialog(
+                this,
+                form,
+                isEdit ? "Cập nhật hồ sơ nhân viên" : "Thêm nhân viên mới",
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE);
+        if (option != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        try {
+            Employee saved;
+            boolean identityFieldsChanged = false;
+            if (isEdit) {
+                identityFieldsChanged = !existing.getFullName().equals(nameField.getText().trim())
+                        || !existing.getDepartment().equals(deptField.getText().trim())
+                        || !existing.getPosition().equals(posField.getText().trim());
+                saved = employeeService.update(
+                        existing.getEmployeeId(),
+                        nameField.getText(),
+                        deptField.getText(),
+                        posField.getText(),
+                        activeCheck.isSelected());
+            } else {
+                saved = employeeService.create(
+                        idField.getText(),
+                        nameField.getText(),
+                        deptField.getText(),
+                        posField.getText(),
+                        activeCheck.isSelected());
+            }
+
+            refreshData();
+            selectEmployeeById(saved.getEmployeeId());
+            onEmployeesChanged.run();
+
+            if (isEdit && identityFieldsChanged && employeeService.hasAnyCard(saved.getEmployeeId())) {
+                UiTheme.setBanner(statusBanner, true,
+                        "Đã cập nhật " + saved.getEmployeeId()
+                                + ". Lưu ý: Nhân viên đã có thẻ — vào tab US09 · Bảo mật AES/RSA để đồng bộ lại lên thẻ.");
+            } else {
+                UiTheme.setBanner(statusBanner, true,
+                        (isEdit ? "Đã cập nhật hồ sơ nhân viên: " : "Đã thêm nhân viên mới: ")
+                                + saved.getEmployeeId() + " — " + saved.getFullName());
+            }
+        } catch (Exception ex) {
+            UiTheme.setBanner(statusBanner, false, ex.getMessage());
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Lỗi hồ sơ nhân viên", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void toggleSelectedEmployeeActive() {
+        Employee selected = getSelectedEmployee();
+        if (selected == null) {
+            UiTheme.setBanner(statusBanner, false, "Vui lòng chọn nhân viên cần đổi trạng thái.");
+            return;
+        }
+        boolean nextActive = !selected.isActive();
+        String actionLabel = nextActive ? "kích hoạt lại" : "chuyển sang Ngừng làm việc";
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Bạn muốn " + actionLabel + " cho " + selected.getEmployeeId() + " (" + selected.getFullName() + ")?",
+                "Xác nhận trạng thái nhân viên",
+                JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            Employee updated = employeeService.setActive(selected.getEmployeeId(), nextActive);
+            refreshData();
+            selectEmployeeById(updated.getEmployeeId());
+            onEmployeesChanged.run();
+            UiTheme.setBanner(statusBanner, true,
+                    "Đã chuyển " + updated.getEmployeeId() + " sang: "
+                            + (updated.isActive() ? "Đang làm việc" : "Ngừng làm việc"));
+        } catch (Exception ex) {
+            UiTheme.setBanner(statusBanner, false, ex.getMessage());
+        }
+    }
+
+    private void deleteSelectedEmployee() {
+        Employee selected = getSelectedEmployee();
+        if (selected == null) {
+            UiTheme.setBanner(statusBanner, false, "Vui lòng chọn nhân viên cần xóa.");
+            return;
+        }
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Xóa nhân viên " + selected.getEmployeeId() + " (" + selected.getFullName() + ")?",
+                "Xác nhận xóa nhân viên",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            employeeService.delete(selected.getEmployeeId());
+            refreshData();
+            onEmployeesChanged.run();
+            UiTheme.setBanner(statusBanner, true, "Đã xóa nhân viên " + selected.getEmployeeId() + ".");
+        } catch (Exception ex) {
+            UiTheme.setBanner(statusBanner, false, ex.getMessage());
+            JOptionPane.showMessageDialog(this, ex.getMessage(), "Không thể xóa nhân viên", JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    private Employee getSelectedEmployee() {
+        int row = table.getSelectedRow();
+        if (row < 0) {
+            return null;
+        }
+        int modelRow = table.convertRowIndexToModel(row);
+        if (modelRow >= 0 && modelRow < visibleEmployees.size()) {
+            return visibleEmployees.get(modelRow);
+        }
+        return null;
+    }
+
+    private String getSelectedEmployeeId() {
+        Employee emp = getSelectedEmployee();
+        return emp == null ? null : emp.getEmployeeId();
+    }
+
+    private void selectEmployeeById(String employeeId) {
+        if (employeeId == null) {
+            return;
+        }
+        for (int i = 0; i < visibleEmployees.size(); i++) {
+            if (employeeId.equals(visibleEmployees.get(i).getEmployeeId())) {
+                table.setRowSelectionInterval(i, i);
+                return;
+            }
+        }
+    }
+
+    private Boolean resolveActiveFilter() {
+        int idx = statusFilterCombo.getSelectedIndex();
+        if (idx == 1) {
+            return Boolean.TRUE;
+        }
+        if (idx == 2) {
+            return Boolean.FALSE;
+        }
+        return null;
+    }
+
+    private String describeLinkedCards(String employeeId) {
+        if (cardProvider == null || employeeId == null) {
+            return "-";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (VirtualCard vc : cardProvider.findAll()) {
+            if (employeeId.equals(vc.getEmployeeId())) {
+                if (sb.length() > 0) {
+                    sb.append(", ");
+                }
+                sb.append(vc.getCardId()).append(" [").append(vc.getStatus()).append(']');
+            }
+        }
+        return sb.length() == 0 ? "Chưa cấp thẻ" : sb.toString();
+    }
+
+    private String suggestNextEmployeeId() {
+        int maxNum = 0;
+        for (Employee emp : employeeService.listAll()) {
+            String id = emp.getEmployeeId();
+            if (id.startsWith("EMP") && id.length() > 3) {
+                String tail = id.substring(3).replaceAll("[^0-9]", "");
+                if (!tail.isEmpty()) {
+                    try {
+                        maxNum = Math.max(maxNum, Integer.parseInt(tail));
+                    } catch (NumberFormatException ignored) {
+                        // Ignore non-numeric suffix.
+                    }
+                }
+            }
+        }
+        return String.format("EMP%03d", maxNum + 1);
+    }
+}

@@ -19,6 +19,7 @@ import com.nhom11.smartcard.host.provider.SwitchableCardGateway;
 import com.nhom11.smartcard.host.provider.VirtualStoreCardGateway;
 import com.nhom11.smartcard.host.repository.FileAttendanceRepository;
 import com.nhom11.smartcard.host.service.AccessControlService;
+import com.nhom11.smartcard.host.service.AttendanceReportService;
 import com.nhom11.smartcard.host.service.CardCryptoService;
 import com.nhom11.smartcard.host.service.CardIssuanceService;
 import com.nhom11.smartcard.host.service.CardLifecycleService;
@@ -27,6 +28,7 @@ import com.nhom11.smartcard.host.service.CardPinService;
 import com.nhom11.smartcard.host.service.AccountService;
 import com.nhom11.smartcard.host.service.AttendanceService;
 import com.nhom11.smartcard.host.service.AttendanceStatisticsService;
+import com.nhom11.smartcard.host.service.EmployeeManagementService;
 import com.nhom11.smartcard.host.service.ShiftPairingService;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -153,6 +155,10 @@ public class MainApp {
         ShiftPairingService shiftPairingService = new ShiftPairingService(attendanceRepo);
         AttendanceStatisticsService statisticsService = new AttendanceStatisticsService(
                 employeeProvider, attendanceRepo, shiftPairingService);
+        EmployeeManagementService employeeManagementService = new EmployeeManagementService(
+                employeeProvider, cardProvider, accountService::requireAdmin);
+        AttendanceReportService attendanceReportService = new AttendanceReportService(
+                employeeProvider, attendanceRepo, shiftPairingService, statisticsService);
         AccessControlService accessControlService = new AccessControlService(
                 employeeProvider, cardProvider, policyProvider, accessLogRepo, switchableGateway);
 
@@ -191,12 +197,29 @@ public class MainApp {
                 securityCheck::isSelected, updateSimulatorTrace);
         ShiftCalculationPanel shiftPanel = new ShiftCalculationPanel(
                 employeeProvider, shiftPairingService);
+        AttendanceReportPanel reportPanel = new AttendanceReportPanel(
+                employeeProvider, attendanceReportService);
         StatisticsPanel statsPanel = new StatisticsPanel(
                 employeeProvider, statisticsService);
         final Runnable[] refreshAllTabsRef = new Runnable[1];
+        final EmployeeManagementPanel[] employeePanelRef = new EmployeeManagementPanel[1];
         final CardManagementPanel[] cardPanelRef = new CardManagementPanel[1];
         final SecuritySimulationPanel[] securityPanelRef = new SecuritySimulationPanel[1];
         final AccountPanel[] accountPanelRef = new AccountPanel[1];
+
+        employeePanelRef[0] = new EmployeeManagementPanel(
+                employeeManagementService,
+                cardProvider,
+                cardPhotoService,
+                updateSimulatorTrace,
+                () -> {
+                    if (refreshAllTabsRef[0] != null) {
+                        refreshAllTabsRef[0].run();
+                    }
+                    if (accountPanelRef[0] != null) {
+                        accountPanelRef[0].refresh();
+                    }
+                });
 
         AccessSimulationPanel accessPanel = new AccessSimulationPanel(
                 employeeProvider, cardProvider, policyProvider, accessControlService,
@@ -258,8 +281,10 @@ public class MainApp {
         Runnable refreshAllTabs = () -> {
             attendancePanel.refreshData();
             shiftPanel.refreshData();
+            reportPanel.refreshData();
             statsPanel.refreshData();
             accessPanel.refreshData();
+            employeePanelRef[0].refreshData();
             cardPanelRef[0].refreshData();
             securityPanelRef[0].refreshData();
             rulesPolicyPanel.refreshData();
@@ -613,6 +638,8 @@ public class MainApp {
                 accessPanel.setScope(false, null);
                 attendancePanel.setScope(false, null);
                 shiftPanel.setScope(false, null);
+                reportPanel.setScope(false, null);
+                employeePanelRef[0].setScope(false);
                 cardPanelRef[0].setScope(false, null);
                 securityPanelRef[0].setScope(false, null);
                 resetSeedBtn.setVisible(false);
@@ -644,7 +671,9 @@ public class MainApp {
 
             attendancePanel.setScope(admin, currentEmpId);
             shiftPanel.setScope(admin, currentEmpId);
+            reportPanel.setScope(admin, currentEmpId);
             accessPanel.setScope(admin, currentEmpId);
+            employeePanelRef[0].setScope(admin);
             cardPanelRef[0].setScope(admin, currentEmpId);
             securityPanelRef[0].setScope(admin, currentEmpId);
 
@@ -662,10 +691,14 @@ public class MainApp {
             tabs.removeAll();
             tabs.addTab("US10 · Chấm công", attendancePanel);
             tabs.addTab("US11 · Tính giờ làm", shiftPanel);
+            tabs.addTab("US06 · Lịch sử & Báo cáo", reportPanel);
             if (admin) {
                 tabs.addTab("US13 · Thống kê", statsPanel);
             }
             tabs.addTab("US12 · Kiểm soát ra vào", accessPanel);
+            if (admin) {
+                tabs.addTab("US05 · Nhân viên", employeePanelRef[0]);
+            }
             tabs.addTab("US07·08 · Thẻ & PIN", cardPanelRef[0]);
             tabs.addTab("US09 · Bảo mật AES/RSA", securityPanelRef[0]);
             if (admin) {
@@ -696,10 +729,14 @@ public class MainApp {
                 attendancePanel.refreshData();
             } else if (selected == shiftPanel) {
                 shiftPanel.refreshData();
+            } else if (selected == reportPanel) {
+                reportPanel.refreshData();
             } else if (selected == statsPanel) {
                 statsPanel.refreshData();
             } else if (selected == accessPanel) {
                 accessPanel.refreshData();
+            } else if (selected == employeePanelRef[0]) {
+                employeePanelRef[0].refreshData();
             } else if (selected == cardPanelRef[0]) {
                 cardPanelRef[0].refreshData();
             } else if (selected == securityPanelRef[0]) {
