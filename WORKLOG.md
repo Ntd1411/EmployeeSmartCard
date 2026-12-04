@@ -67,6 +67,16 @@
 
 ---
 
+## [2026-12-04]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Audit nhánh US05–US06 của Nhi, mở PR #8 và cập nhật `docs/code_walkthrough.md` cho đủ 13/13 US | ✅ Done | Audit `EmployeeManagementService` & `AttendanceReportService`, chạy đạt 14/14 bộ test tự động trên Windows (`EmployeeManagementServiceTest` 20/20, `AttendanceReportServiceTest` 19/19, `AttendanceAndAccessTest` 28/28), mở PR #8 (đã merge vào `main`); bổ sung lý thuyết SQLite 10 bảng, US05–US09 (KEK–DEK AES-GCM, RSA-2048 challenge-response, CSV UTF-8 BOM & formula-injection) và bộ 8 câu hỏi vấn đáp vào `docs/code_walkthrough.md`. | 20m |
+
+**Tổng kết ngày:** Hoàn tất hợp nhất đủ 13/13 US trên `main` (14/14 bộ test pass 100%) và chuẩn bị trọn bộ tài liệu lý thuyết + câu hỏi vấn đáp cho buổi báo cáo tiến độ 05/12.
+
+---
+
 ## [YYYY-MM-DD]
 
 | Member | Task | Status | Output | Time |
@@ -119,6 +129,16 @@
 | Phạm Hoa Nhi & Antigravity | Triển khai `US05` (Quản lý hồ sơ nhân viên CRUD, tìm kiếm, ảnh 16 KiB) và `US06` (Xem lịch sử chấm công, lọc và xuất báo cáo CSV) phía Host/SQLite | ✅ Done | Thêm `EmployeeManagementService`, `AttendanceReportService`, `EmployeeManagementPanel` (`US05 · Nhân viên` cho `ADMIN`, gắn `EmployeePhotoWidget`), `AttendanceReportPanel` (`US06 · Lịch sử & Báo cáo` cho `ADMIN`/`USER`, xuất CSV UTF-8 BOM từ nguồn `AttendanceRepository` + `ShiftPairingService` + `AttendanceStatisticsService`); cập nhật tối thiểu `AccountPanel` (hiển thị chi tiết chức vụ/trạng thái US05 cho `USER`) và `MainApp`; tạo `EmployeeManagementServiceTest` (20/20 pass) & `AttendanceReportServiceTest` (19/19 pass); chạy hồi quy đạt 13/13 bộ test không phụ thuộc simulator (`AttendanceAndAccessTest` 25/28 do máy thiếu `JC_HOME_SIMULATOR`); cập nhật `docs/phan-cong-cong-viec.md`. | 35m |
 
 **Tổng kết ngày:** Đã hoàn thành trọn vẹn `US05` và `US06` phía ứng dụng Host/SQLite với tác động tối thiểu lên mã nguồn thành viên khác; 13/13 bộ test tự động không phụ thuộc simulator đều đạt 100%. Báo cáo Word (`.docx`) giữ nguyên kế hoạch thực hiện sau.
+
+---
+
+## [2026-12-04]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Audit nhánh US05–US06 của Nhi, mở PR #8 và cập nhật `docs/code_walkthrough.md` cho đủ 13/13 US | ✅ Done | Audit `EmployeeManagementService` & `AttendanceReportService`, chạy đạt 14/14 bộ test tự động trên Windows (`EmployeeManagementServiceTest` 20/20, `AttendanceReportServiceTest` 19/19, `AttendanceAndAccessTest` 28/28), mở PR #8 (đã merge vào `main`); bổ sung lý thuyết SQLite 10 bảng, US05–US09 (KEK–DEK AES-GCM, RSA-2048 challenge-response, CSV UTF-8 BOM & formula-injection) và bộ 8 câu hỏi vấn đáp vào `docs/code_walkthrough.md`. | 20m |
+
+**Tổng kết ngày:** Hoàn tất hợp nhất đủ 13/13 US trên `main` (14/14 bộ test pass 100%) và chuẩn bị trọn bộ tài liệu lý thuyết + câu hỏi vấn đáp cho buổi báo cáo tiến độ 05/12.
 
 ---
 
