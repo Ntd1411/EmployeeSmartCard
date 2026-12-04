@@ -58,8 +58,8 @@
 | `US02` | Cấp và quản lý quyền truy cập tạm thời | Vũ Quốc An | CT070201 | 5 | Tuần 2 | Cấp quyền có ngày bắt đầu/kết thúc; quyền hết hạn không còn hiệu lực | Hoàn thành |
 | `US03` | Khóa, mở khóa và thu hồi thẻ | Vũ Quốc An | CT070201 | 3 | Tuần 2 | Đổi trạng thái thẻ ảo; thẻ bị khóa/thu hồi không sử dụng được | Hoàn thành (PR #3) |
 | `US04` | Đăng nhập và quản lý tài khoản | Vũ Quốc An | CT070201 | 3 | Tuần 1 | Đăng nhập/đăng xuất; chức năng quản trị chỉ hiện cho tài khoản có quyền | Hoàn thành (PR #3) |
-| `US05` | Quản lý hồ sơ nhân viên (thêm, sửa, xóa, tìm kiếm) | Phạm Hoa Nhi | CT070236 | 5 | Tuần 1 | CRUD nhân viên và tìm kiếm; thông tin hiển thị thống nhất | Chưa bắt đầu |
-| `US06` | Xem lịch sử chấm công và xuất báo cáo | Phạm Hoa Nhi | CT070236 | 3 | Tuần 2 | Xem/lọc lịch sử theo nhân viên/ngày; xuất bảng dữ liệu CSV | Chưa bắt đầu |
+| `US05` | Quản lý hồ sơ nhân viên (thêm, sửa, xóa, tìm kiếm) | Phạm Hoa Nhi | CT070236 | 5 | Tuần 1 | CRUD nhân viên và tìm kiếm; thông tin hiển thị thống nhất | Hoàn thành (Host/SQLite) |
+| `US06` | Xem lịch sử chấm công và xuất báo cáo | Phạm Hoa Nhi | CT070236 | 3 | Tuần 2 | Xem/lọc lịch sử theo nhân viên/ngày; xuất bảng dữ liệu CSV | Hoàn thành (Host/SQLite) |
 | `US07` | Tạo và quản lý thẻ nhân viên mô phỏng | Nguyễn Huy Hoàng | CT070221 | 5 | Tuần 1 | Tạo thẻ ảo gắn nhân viên, hiển thị mã thẻ và trạng thái; không dùng phần cứng | Hoàn thành (Host/SQLite) |
 | `US08` | Xác thực thẻ bằng mã PIN | Nguyễn Huy Hoàng | CT070221 | 3 | Tuần 1 | Nhập PIN để xác thực thẻ ảo; từ chối khi PIN sai | Hoàn thành (Host/SQLite) |
 | `US09` | Mô phỏng bảo mật thẻ bằng AES và RSA | Nguyễn Huy Hoàng | CT070221 | 5 | Tuần 2 | Mã hóa/xác minh bằng AES và RSA trong mô phỏng; phát hiện dữ liệu sai hoặc giả mạo theo kịch bản thử nghiệm | Hoàn thành (Host/SQLite) |
@@ -118,11 +118,11 @@
 #### Danh sách User Story được giao
 
 **Tuần 1 (Sprint 1 — 5 SP):**
-- [ ] **`US05` — Quản lý hồ sơ nhân viên (thêm, sửa, xóa, tìm kiếm) (`5 SP`)**
+- [x] **`US05` — Quản lý hồ sơ nhân viên (thêm, sửa, xóa, tìm kiếm) (`5 SP`)**
   - *Tiêu chí nghiệm thu:* CRUD nhân viên và tìm kiếm; thông tin hiển thị thống nhất.
 
 **Tuần 2 (Sprint 2 — 3 SP):**
-- [ ] **`US06` — Xem lịch sử chấm công và xuất báo cáo (`3 SP`)**
+- [x] **`US06` — Xem lịch sử chấm công và xuất báo cáo (`3 SP`)**
   - *Tiêu chí nghiệm thu:* Xem/lọc lịch sử theo nhân viên/ngày; xuất bảng dữ liệu CSV.
 
 #### Lịch trình 14 ngày

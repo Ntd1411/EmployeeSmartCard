@@ -112,6 +112,16 @@
 
 ---
 
+## [2026-12-02]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Phạm Hoa Nhi & Antigravity | Triển khai `US05` (Quản lý hồ sơ nhân viên CRUD, tìm kiếm, ảnh 16 KiB) và `US06` (Xem lịch sử chấm công, lọc và xuất báo cáo CSV) phía Host/SQLite | ✅ Done | Thêm `EmployeeManagementService`, `AttendanceReportService`, `EmployeeManagementPanel` (`US05 · Nhân viên` cho `ADMIN`, gắn `EmployeePhotoWidget`), `AttendanceReportPanel` (`US06 · Lịch sử & Báo cáo` cho `ADMIN`/`USER`, xuất CSV UTF-8 BOM từ nguồn `AttendanceRepository` + `ShiftPairingService` + `AttendanceStatisticsService`); cập nhật tối thiểu `AccountPanel` (hiển thị chi tiết chức vụ/trạng thái US05 cho `USER`) và `MainApp`; tạo `EmployeeManagementServiceTest` (20/20 pass) & `AttendanceReportServiceTest` (19/19 pass); chạy hồi quy đạt 13/13 bộ test không phụ thuộc simulator (`AttendanceAndAccessTest` 25/28 do máy thiếu `JC_HOME_SIMULATOR`); cập nhật `docs/phan-cong-cong-viec.md`. | 35m |
+
+**Tổng kết ngày:** Đã hoàn thành trọn vẹn `US05` và `US06` phía ứng dụng Host/SQLite với tác động tối thiểu lên mã nguồn thành viên khác; 13/13 bộ test tự động không phụ thuộc simulator đều đạt 100%. Báo cáo Word (`.docx`) giữ nguyên kế hoạch thực hiện sau.
+
+---
+
 ## [YYYY-MM-DD]
 
 | Member | Task | Status | Output | Time |

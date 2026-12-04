@@ -176,6 +176,7 @@ public final class AccountPanel extends JPanel {
             profileUserLabel.setText("Tài khoản: " + user + "  |  Vai trò: USER");
             String empId = accounts.currentEmployeeId();
             profileEmployeeLabel.setText("Nhân viên gắn kết: " + formatEmployee(empId));
+            profilePlaceholderLabel.setText(formatEmployeeDetails(empId));
         }
 
         tableScroll.setVisible(admin);
@@ -243,6 +244,16 @@ public final class AccountPanel extends JPanel {
                     .orElse(empId);
         }
         return empId;
+    }
+
+    private String formatEmployeeDetails(String empId) {
+        if (empId == null || empId.isBlank() || employees == null) {
+            return "Hồ sơ nhân viên (US05): Chưa có thông tin hồ sơ chi tiết.";
+        }
+        return employees.findById(empId)
+                .map(e -> "Hồ sơ nhân viên (US05): Chức vụ: " + e.getPosition()
+                        + "  |  Trạng thái: " + (e.isActive() ? "Đang làm việc" : "Ngừng làm việc"))
+                .orElse("Hồ sơ nhân viên (US05): Không tìm thấy hồ sơ cho mã " + empId + ".");
     }
 
     private void credentials(boolean isSetup) {
