@@ -19,27 +19,40 @@ Tài liệu này tóm tắt **các khối lý thuyết cốt lõi** được dù
   - Quyền khu vực trên chip nén gọn thành **4 byte = 32 bit** (hỗ trợ tối đa 32 khu vực `1..32`): kiểm tra bit bằng dịch bit `byteIdx = (areaId - 1) >> 3`, `bitMask = 1 << ((areaId - 1) & 7)`.
 
 ### 1.2. Giao thức ISO 7816-4 APDU & Mã Status Word (SW)
-- **Cấu trúc C-APDU (Command APDU):** `[CLA] [INS] [P1] [P2] [Lc] [Data...] [Le]`
-  - `CLA = 0x00`: lệnh chuẩn ISO (VD `00 A4 04 00 <AID>` là `SELECT` applet).
-  - `CLA = 0x80`: lệnh riêng của ứng dụng (proprietary) trong `EmployeeCardApplet`.
+- **Cấu trúc C-APDU (Command APDU):** `[CLA] [INS] [P1] [P2] [Lc] [Data...] [Le]` (`CLA = 0x00` là lệnh chuẩn ISO như `SELECT`; `CLA = 0x80` là lệnh riêng của `EmployeeCardApplet`).
 - **Cấu trúc R-APDU (Response APDU):** `[Response Data...] [SW1] [SW2]`
-- **Bảng lệnh `INS` của dự án:**
-  - `0x10..0x14`: Ghi/đọc ảnh 16 KiB (`BEGIN`, `WRITE`, `FINISH`, `READ`, `INFO`).
-  - `0x20`: `VERIFY_PIN` (trên APDU trace của host luôn bị che thành `[REDACTED]`).
-  - `0x30` / `0x34`: Đổi / đọc trạng thái thẻ (`ACTIVE=0x00`, `LOCKED=0x01`, `REVOKED=0x02`).
-  - `0x32`: Ghi bitmask khu vực 32-bit.
-  - `0x40` / `0x42`: Ghi chấm công / đọc bản ghi chấm công gần nhất.
-  - `0x50`: Kiểm tra quyền vào khu vực trên chip.
-- **Các mã SW quan trọng:**
-  - `0x9000`: Thành công.
-  - `0x63Cx`: Sai PIN, còn `x` lần thử.
-  - `0x6700`: Sai độ dài dữ liệu (`SW_WRONG_LENGTH`).
-  - `0x6982`: Chưa xác thực PIN (`SW_SECURITY_STATUS_NOT_SATISFIED`).
-  - `0x6983`: Thẻ bị khóa/thu hồi hoặc khóa PIN.
-  - `0x6985`: Điều kiện nghiệp vụ không thỏa (`SW_CONDITIONS_NOT_SATISFIED` — VD mở lại thẻ `REVOKED`, check-out khi chưa check-in, đọc ảnh khi chưa có ảnh).
-  - `0x6A80`: Dữ liệu không hợp lệ (`SW_WRONG_DATA`).
-  - `0x6A82`: Không tìm thấy applet/AID.
-  - `0x6E00`: `CLA` không được hỗ trợ (VD lệnh `SELECT` `CLA=0x00` rơi vào applet cũ khi dò AID chưa cài).
+
+#### Bảng lệnh APDU (`EmployeeCardApplet.java`)
+
+| CLA | INS | Tên lệnh | P1 / P2 | Dữ liệu / Vai trò |
+|---|---|---|---|---|
+| `0x00` | `0xA4` | `SELECT` (ISO) | `0x04` / `0x00` | Chọn instance Applet theo AID (`112233445501`..`05`) |
+| `0x80` | `0x10` | `INS_PHOTO_BEGIN` | Độ dài ảnh (`1..16384`) | Bắt đầu ghi ảnh 16 KiB (xóa trạng thái ảnh cũ; yêu cầu `ACTIVE` + `PIN`) |
+| `0x80` | `0x11` | `INS_PHOTO_WRITE` | Offset ghi (big-endian) | Ghi tuần tự từng mảnh tối đa 128 byte |
+| `0x80` | `0x12` | `INS_PHOTO_FINISH` | `0x00` / `0x00` | Chốt ảnh đủ byte để mở quyền đọc |
+| `0x80` | `0x13` | `INS_PHOTO_READ` | Offset đọc (big-endian) | Đọc tối đa 128 byte ảnh tại offset (`Le ≤ 128`) |
+| `0x80` | `0x14` | `INS_PHOTO_INFO` | `0x00` / `0x00` | Trả 2 byte big-endian kích thước ảnh hiện có (`0` nếu chưa lưu) |
+| `0x80` | `0x20` | `INS_VERIFY_PIN` | `0x00` / `0x00` | Xác thực PIN (`1..8` byte; bị che thành `[REDACTED]` trên APDU trace) |
+| `0x80` | `0x30` | `INS_SET_CARD_STATUS` | `00`/`01`/`02` / `0x00` | Đổi trạng thái thẻ (`00`=ACTIVE, `01`=LOCKED, `02`=REVOKED bất khả nghịch) |
+| `0x80` | `0x32` | `INS_SET_AREA_MASK` | `0x00` / `0x00` | Ghi 4 byte bitmask quyền 32 khu vực (`1..32`) |
+| `0x80` | `0x34` | `INS_GET_CARD_STATUS` | `0x00` / `0x00` | Trả 4 byte: `cardStatus`, `pinValidated`, `punchCounter`, `shiftState` |
+| `0x80` | `0x40` | `INS_ATTENDANCE_PUNCH` | Loại (`01`/`02`) / Mode | Ghi 5 byte (`timestamp 4B + areaId 1B`) vào vòng đệm 16 ô (yêu cầu `ACTIVE` + `PIN`) |
+| `0x80` | `0x42` | `INS_GET_LAST_ATTENDANCE` | `0x00` / `0x00` | Trả 7 byte: bản ghi chấm công mới nhất (6 byte) + `currentShiftState` (1 byte) |
+| `0x80` | `0x50` | `INS_CHECK_AREA_ACCESS` | `areaId (1..32)` / `0x00` | Kiểm tra bit quyền khu vực trên chip (nhận 4B timestamp, trả 2B `[decision, reason]`) |
+
+#### Bảng mã Status Word (SW)
+
+| Mã SW | Hằng số / Tên | Ý nghĩa & Tình huống gặp |
+|---|---|---|
+| `0x9000` | `SW_NO_ERROR` | Thành công |
+| `0x63Cx` | PIN tries remaining | Sai mã PIN, còn `x` lần thử (tối đa 3 lần: `63C2`, `63C1`) |
+| `0x6700` | `SW_WRONG_LENGTH` | Sai độ dài `Lc`/`Le` (VD độ dài PIN, chunk ảnh, hoặc ảnh > 16384 byte) |
+| `0x6982` | `SW_SECURITY_STATUS_NOT_SATISFIED` | Chưa xác thực PIN (`VERIFY_PIN` chưa thành công) |
+| `0x6983` | `SW_CARD_LOCKED_OR_REVOKED` | Thẻ đang `LOCKED`/`REVOKED` hoặc PIN bị khóa do sai đủ 3 lần |
+| `0x6985` | `SW_CONDITIONS_NOT_SATISFIED` | Điều kiện nghiệp vụ không thỏa (mở lại thẻ `REVOKED`, check-out khi chưa check-in, đọc ảnh khi chưa có ảnh) |
+| `0x6A80` | `SW_WRONG_DATA` | Dữ liệu payload không hợp lệ (`timestamp = 0` hoặc `areaId = 0`) |
+| `0x6A82` | `SW_FILE_NOT_FOUND` | Không tìm thấy applet/AID trên chip |
+| `0x6E00` | `SW_CLA_NOT_SUPPORTED` | `CLA` không được hỗ trợ (VD lệnh `SELECT` `CLA=0x00` rơi vào applet cũ khi dò AID chưa cài) |
 
 ### 1.3. Java Card Simulator (`jcsl`/`jcsw`), `javax.smartcardio` & Đa thẻ AID
 - **Mô hình kết nối:** `jcsw.exe` mở socket TCP `127.0.0.1:9025` (chỉ nhận **1 client cùng lúc**). Host nạp động `socketprovider.jar` và `amservice.jar` qua `URLClassLoader` (reflection) để kết nối mà không phụ thuộc cứng đường dẫn lúc biên dịch.
@@ -104,7 +117,130 @@ Tài liệu này tóm tắt **các khối lý thuyết cốt lõi** được dù
 
 ---
 
-## 2. Thứ tự đọc Codebase tối ưu (đủ 13/13 US)
+## 2. Cây thư mục Codebase & Thứ tự đọc tối ưu (đủ 13/13 US)
+
+### 2.1. Cây thư mục & vai trò từng file
+
+```text
+EmployeeSmartCard/
+├── configurations/
+│   └── EmployeeSmartCard.conf              # Cấu hình JCDK Converter (AID package 112233445511, applet 1122334455)
+├── src/com/nhom11/smartcard/
+│   └── EmployeeCardApplet.java             # Applet Java Card: PIN, trạng thái thẻ, bitmask 32 khu vực, chấm công 16 ô, ảnh 16 KiB
+├── host/
+│   ├── lib/
+│   │   └── sqlite-jdbc-3.42.0.0.jar        # Driver JDBC SQLite nhúng (không cần cài server CSDL riêng)
+│   ├── src/com/nhom11/smartcard/host/
+│   │   ├── crypto/                         # Mật mã mô phỏng phía Host (US09)
+│   │   │   ├── AesCardCipher.java          # PBKDF2 dẫn xuất KEK từ PIN, bọc DEK, mã hóa/giải mã AES-GCM + AAD=cardId
+│   │   │   └── RsaCardAuthenticator.java   # Sinh cặp khóa RSA-2048, ký/xác minh Challenge Nonce (SHA256withRSA)
+│   │   ├── db/                             # Tầng truy cập CSDL SQLite (10 bảng quan hệ)
+│   │   │   ├── SqliteDatabase.java         # Khởi tạo schema 10 bảng, PRAGMA foreign_keys=ON và các index
+│   │   │   ├── SqliteEmployeeProvider.java # DAO bảng employees (CRUD + tìm kiếm cho US05)
+│   │   │   ├── SqliteVirtualCardProvider.java # DAO bảng virtual_cards + cache RAM + lưu/đọc photo_blob 16 KiB
+│   │   │   ├── SqliteAccessPolicyProvider.java # DAO bảng areas, access_rules, temporary_grants (US01–US02)
+│   │   │   ├── SqliteAttendanceRepository.java # DAO bảng attendance_records (giữ thứ tự seq AUTOINCREMENT)
+│   │   │   ├── SqliteAccessLogRepository.java  # DAO bảng access_logs (nhật ký ra vào US12)
+│   │   │   └── SqliteCardSecurityRepository.java # DAO bảng card_security_profiles & security_test_logs (US07–US09)
+│   │   ├── model/                          # Các thực thể & enum dữ liệu bất biến/nghiệp vụ
+│   │   │   ├── Employee.java               # Hồ sơ nhân viên (mã NV, họ tên, phòng ban, chức vụ, trạng thái)
+│   │   │   ├── VirtualCard.java            # Thẻ ảo (cardId, employeeId, status, pinVerified, cryptoVerified)
+│   │   │   ├── CardStatus.java             # Enum trạng thái thẻ: ACTIVE, LOCKED, REVOKED
+│   │   │   ├── CardSecurityProfile.java    # Hồ sơ bảo mật thẻ (PIN hash/salt, DEK bọc, AES profile, RSA keys)
+│   │   │   ├── SecurityOperation.java      # Enum loại thao tác bảo mật (ISSUE_CARD, VERIFY_PIN, AES_VERIFY...)
+│   │   │   ├── SecurityOutcome.java        # Enum kết quả bảo mật (SUCCESS, REJECTED, FORGERY_DETECTED)
+│   │   │   ├── SecurityTestLog.java        # Bản ghi nhật ký kiểm thử bảo mật US08–US09
+│   │   │   ├── Area.java                   # Khu vực vật lý (areaId, areaCode 1..32, tên, cấp bảo mật)
+│   │   │   ├── AccessRule.java             # Quy tắc quyền cố định theo phòng ban/chức vụ AND/OR (US01)
+│   │   │   ├── TemporaryGrant.java         # Quyền truy cập tạm thời theo khung [start, end] (US02)
+│   │   │   ├── AttendanceEventType.java    # Enum CHECK_IN / CHECK_OUT
+│   │   │   ├── AttendanceRecord.java       # Bản ghi một lượt chấm công (US10)
+│   │   │   ├── ShiftStatus.java            # Enum COMPLETE, MISSING_CHECK_OUT, MISSING_CHECK_IN, INVALID_ORDER
+│   │   │   ├── WorkShift.java              # Ca làm việc sau khi ghép cặp vào-ra & tính phút/giờ (US11)
+│   │   │   ├── AttendanceStatistics.java   # Tổng hợp số lượt, ngày công, tổng giờ, TB giờ/ngày (US13)
+│   │   │   ├── AccessDecision.java         # Enum ALLOW / DENY
+│   │   │   ├── AccessReasonCode.java       # Mã lý do cho phép/từ chối chi tiết (US12)
+│   │   │   └── AccessAttemptLog.java       # Bản ghi lịch sử quẹt thẻ kiểm soát ra vào (US12)
+│   │   ├── provider/                       # Interface nguồn dữ liệu & Gateway giao tiếp thẻ
+│   │   │   ├── EmployeeProvider.java       # Interface đọc nhân viên
+│   │   │   ├── VirtualCardProvider.java    # Interface đọc thẻ ảo và cờ xác thực PIN/Crypto
+│   │   │   ├── AccessPolicyProvider.java   # Interface đọc khu vực, quy tắc cố định, quyền tạm
+│   │   │   ├── ManageableAccessPolicyProvider.java # Mở rộng thêm thao tác ghi/sửa quy tắc & quyền tạm
+│   │   │   ├── CardGateway.java            # Interface chung cho Thẻ ảo nội bộ và Simulator jcsl
+│   │   │   ├── SwitchableCardGateway.java  # Proxy chuyển nóng giữa VirtualStoreCardGateway và ApduSimulatorCardGateway
+│   │   │   ├── VirtualStoreCardGateway.java # Mô phỏng hành vi chip thẻ trong bộ nhớ Java (chế độ thẻ ảo)
+│   │   │   ├── ApduSimulatorCardGateway.java # Giao tiếp TCP/APDU với jcsw.exe, cài 5 thẻ qua AMService, đọc/ghi ảnh
+│   │   │   ├── PhotoTransfer.java          # Giao thức cắt/ghép mảnh 128B truyền ảnh 16 KiB (INS 0x10..0x14)
+│   │   │   ├── FileAccessPolicyProvider.java # Lưu quyền bằng file TSV (giữ cho unit test độc lập)
+│   │   │   ├── InMemoryEmployeeProvider.java # Bản lưu RAM dùng cho seed & unit test
+│   │   │   ├── InMemoryVirtualCardProvider.java # Bản lưu RAM dùng cho seed & unit test
+│   │   │   ├── InMemoryAccessPolicyProvider.java # Bản lưu RAM dùng cho seed & unit test
+│   │   │   └── MockSeedDataFactory.java    # Tạo dữ liệu mẫu ban đầu (nhân viên, 5 thẻ, khu vực, chấm công)
+│   │   ├── repository/                     # Interface kho lưu chấm công/log & bản lưu file cũ
+│   │   │   ├── AttendanceRepository.java   # Interface lưu/truy vấn bản ghi chấm công
+│   │   │   ├── AccessLogRepository.java    # Interface lưu/đọc nhật ký ra vào
+│   │   │   ├── FileAttendanceRepository.java # Bản lưu file TSV (dùng cho unit test)
+│   │   │   └── FileAccessLogRepository.java  # Bản lưu file TSV (dùng cho unit test)
+│   │   ├── service/                        # Tầng xử lý nghiệp vụ chính của 13 US
+│   │   │   ├── AccountService.java         # US04: PBKDF2 tài khoản, đăng nhập, tự đổi MK, step-up re-auth ADMIN
+│   │   │   ├── CardLifecycleService.java   # US03: Khóa/mở khóa/thu hồi bất khả nghịch, đồng bộ chip-trước/host-sau
+│   │   │   ├── EmployeeManagementService.java # US05: CRUD nhân viên, tìm kiếm, chặn xóa khi còn tham chiếu
+│   │   │   ├── AttendanceReportService.java # US06: Lọc lịch sử/ca/thống kê theo phạm vi USER & xuất CSV UTF-8 BOM
+│   │   │   ├── CardIssuanceService.java    # US07: Cấp thẻ ảo mới, sinh mã thẻ, gắn PIN/AES/RSA mặc định
+│   │   │   ├── CardPinService.java         # US08: Xác thực PIN, đếm sai 3 lần khóa, đổi PIN, mở khóa PIN
+│   │   │   ├── CardCryptoService.java      # US09: Xác minh AES-GCM, RSA challenge-response, giả lập sửa byte/giả mạo
+│   │   │   ├── PhotoPreparation.java       # Thu nhỏ & nén ảnh (JPG/PNG/BMP/GIF) về JPEG ≤ 16.384 byte
+│   │   │   ├── CardPhotoService.java       # Lưu/đọc ảnh thẻ (chip-trước → SQLite BLOB), chuyển sang ImageIcon
+│   │   │   ├── AttendanceService.java      # US10: Kiểm tra thẻ/bảo mật, chống debounce 60s, ghi chấm công
+│   │   │   ├── PunchResult.java            # Đối tượng kết quả trả về của một lượt chấm công kèm mã SW
+│   │   │   ├── ShiftPairingService.java    # US11: Ghép cặp vào-ra, tính phút/giờ làm, phát hiện ca thiếu dữ liệu
+│   │   │   ├── AttendanceStatisticsService.java # US13: Thống kê tổng lượt, ngày công, tổng giờ theo nhân viên/ngày
+│   │   │   └── AccessControlService.java   # US12: Đánh giá quyền ra vào 7 bước tất định và ghi audit log
+│   │   └── ui/                             # Giao diện desktop Java Swing
+│   │       ├── MainApp.java                # Điểm vào chính: CardLayout AUTH/WORKSPACE, phân tab USER vs ADMIN, thanh jcsl
+│   │       ├── UiTheme.java                # Chuẩn màu banner, định dạng ngày giờ, bảng read-only dùng chung
+│   │       ├── LoginPanel.java             # Màn hình đăng nhập / thiết lập ADMIN đầu tiên
+│   │       ├── AccountPanel.java           # Tab US04: quản lý tài khoản (ADMIN), thông tin cá nhân + ảnh + đổi MK + Đăng xuất
+│   │       ├── EmployeeManagementPanel.java # Tab US05: CRUD & tìm kiếm nhân viên, gắn EmployeePhotoWidget
+│   │       ├── AttendanceReportPanel.java  # Tab US06: xem lọc lịch sử/ca/thống kê & xuất file CSV
+│   │       ├── CardManagementPanel.java    # Tab US07–08: cấp thẻ mới, thao tác PIN, gắn ảnh 16 KiB
+│   │       ├── PinDialog.java              # Hộp thoại nhập/đổi/mở khóa PIN (xóa sạch char[] sau khi dùng)
+│   │       ├── SecuritySimulationPanel.java # Tab US09: kiểm tra AES-GCM, RSA challenge, kịch bản giả mạo & log
+│   │       ├── AccessPolicyPanel.java      # Tab US01 (quy tắc cố định) & US02 (quyền tạm thời) cấp một
+│   │       ├── AttendancePanel.java        # Tab US10: chấm công vào/ra ca & xem lịch sử chấm công
+│   │       ├── ShiftCalculationPanel.java  # Tab US11: tính giờ làm & hiển thị trạng thái ghép ca
+│   │       ├── AccessSimulationPanel.java  # Tab US12 + US03: mô phỏng ra vào khu vực & đổi trạng thái thẻ (ADMIN)
+│   │       ├── StatisticsPanel.java        # Tab US13: thống kê công/giờ làm (ADMIN)
+│   │       └── EmployeePhotoWidget.java    # Widget khung ảnh 3×4 tái sử dụng (chọn/nén/lưu/đọc ảnh ≤ 16 KiB)
+│   └── test/com/nhom11/smartcard/host/     # 14 bộ kiểm thử tự động (Java thuần, không cần JUnit)
+│       ├── AccountServiceTest.java         # 25 checks: PBKDF2, login, employeeId, tự đổi MK, step-up re-auth ADMIN
+│       ├── CardLifecycleServiceTest.java   # 22 checks: khóa/mở khóa/thu hồi, syncHook, tích hợp US03 ↔ US10/US12
+│       ├── PolicyAuthorizationTest.java    # 4 checks: chặn gọi trái phép saveRule/saveGrant ở tầng provider
+│       ├── AccessPolicyManagementTest.java # 27 checks: quy tắc cố định US01 & biên thời gian quyền tạm US02
+│       ├── PhotoPreparationTest.java       # 5 checks: nén ảnh ≤ 16 KiB & từ chối ảnh lỗi/quá lớn
+│       ├── PhotoTransferTest.java          # 9 checks: truyền mảnh 128B round-trip qua APDU giả
+│       ├── CardPhotoServiceTest.java       # 9 checks: lưu/đọc ảnh, chặn thẻ REVOKED, syncHook, widget headless
+│       ├── SqliteDatabaseTest.java         # 13 checks: 8 bảng SQLite, khóa ngoại, CRUD, reload bền vững, photo BLOB
+│       ├── EmployeeManagementServiceTest.java # 20 checks: US05 CRUD, tìm kiếm, chặn xóa khi còn thẻ/dữ liệu
+│       ├── AttendanceReportServiceTest.java # 19 checks: US06 lọc dữ liệu, scope USER, CSV UTF-8 BOM & formula injection
+│       ├── CardIssuanceServiceTest.java    # 18 checks: US07 cấp thẻ mới, quy tắc thẻ cũ REVOKED
+│       ├── CardPinServiceTest.java         # 22 checks: US08 xác thực PIN, sai 3 lần khóa, đổi/mở khóa PIN
+│       ├── CardCryptoSecurityTest.java     # 28 checks: US09 KEK–DEK AES-GCM, RSA-2048 challenge, phát hiện giả mạo
+│       └── AttendanceAndAccessTest.java    # 28 TCs: hồi quy US10–US13, APDU codec, ẩn PIN & 3 test gateway jcsl
+└── docs/                                   # Tài liệu kỹ thuật, kế hoạch, kiểm thử & ôn tập
+    ├── code_walkthrough.md                 # Tổng hợp lý thuyết, cây thư mục, lộ trình đọc & câu hỏi vấn đáp
+    ├── phan-cong-cong-viec.md              # Master Backlog 13 US (53 SP) và tiến độ 4 thành viên
+    ├── yeu-cau-de-tai-2026.md              # Chuyển đổi từ PDF đề bài, mốc báo cáo Lần 1–3 & thang điểm 10đ
+    ├── thiet-ke-csdl-sqlite.md             # Sơ đồ ER Mermaid và mô tả chi tiết CSDL SQLite
+    ├── tich-hop-anh-us05.md                # Hướng dẫn tích hợp ảnh 16 KiB, bảng APDU và giới hạn đồng bộ jcsl
+    ├── huong-dan-us01-us02.md              # Hướng dẫn sử dụng & kiểm thử US01–US02
+    ├── ke-hoach-us03-us04.md               # Kế hoạch và kết quả nghiệm thu US03–US04
+    ├── kiem-thu-us03-us04.md               # Checklist kiểm thử chi tiết (Phần A–D) & lý thuyết US03–US04
+    ├── ke-hoach-us07-us09.md               # Kế hoạch kiến trúc KEK–DEK AES-GCM, RSA & dải lệnh APDU US07–US09
+    └── dung-plan.md                        # Kế hoạch triển khai US10–US13 của Dũng
+```
+
+### 2.2. Thứ tự đọc Codebase tối ưu (6 chặng)
 
 Nên đọc theo chiều **từ lõi chip đi ra giao diện** (6 chặng, mỗi chặng gắn với khối lý thuyết ở Mục 1):
 
