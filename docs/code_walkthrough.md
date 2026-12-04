@@ -74,27 +74,78 @@ Tài liệu này tóm tắt **các khối lý thuyết cốt lõi** được dù
 - **Thứ tự đánh giá ra vào (7 bước quyết định tất định trong `AccessControlService`):** Tồn tại thẻ → Trạng thái thẻ (`LOCKED`/`REVOKED`) → Kiểm tra PIN/AES-RSA mô phỏng + gọi `CardGateway` → Tồn tại nhân viên & khu vực → Quy tắc cố định theo Phòng ban/Chức vụ (`AND`/`OR`, US01) → Quyền tạm thời theo khung `[start, end]` bao gồm 2 biên (US02) → Từ chối mặc định (`NO_PERMISSION`).
 - **Ghép cặp ca & chống quẹt đúp (`AttendanceService` / `ShiftPairingService`):** Chống debounce 60 giây, giữ đúng thứ tự bản ghi khi trùng giây, tự phân loại ca `COMPLETE`, `MISSING_CHECK_OUT`, `MISSING_CHECK_IN`, `INVALID_ORDER` để phục vụ tính giờ (US11) và thống kê (US13).
 
+### 1.8. Cơ sở dữ liệu quan hệ SQLite nhúng (10 bảng)
+- **Kiến trúc nhúng (`sqlite-jdbc-3.42.0.0.jar` + `host/data/smartcard.db`):** Không cần cài server MySQL/SQL Server riêng; vẫn đảm bảo chuẩn quan hệ SQL (`PRIMARY KEY`, `FOREIGN KEY` với `PRAGMA foreign_keys = ON`, `INDEX`, truy vấn bằng `PreparedStatement` chống SQL Injection).
+- **10 bảng chính:**
+  - 8 bảng nghiệp vụ nền: `employees`, `virtual_cards` (lưu cả `status`, `pin_verified`, `crypto_verified`, `photo_blob` 16 KiB), `areas`, `access_rules`, `temporary_grants`, `accounts`, `attendance_records` (có `seq AUTOINCREMENT` giữ thứ tự khi trùng giây), `access_logs`.
+  - 2 bảng bảo mật thẻ (US07–US09): `card_security_profiles` (quan hệ 1–1 với `virtual_cards`) và `security_test_logs`.
+
+### 1.9. Bảo mật thẻ mô phỏng PIN, AES-GCM & RSA-2048 (US07–US09)
+- **Xác thực & quản lý PIN thẻ ảo (`CardPinService`, US08):**
+  - Không lưu PIN bản rõ; lưu `pin_salt_b64` (16 byte) + `pin_hash_b64` (`PBKDF2WithHmacSHA256`, 210.000 vòng).
+  - Đếm ngược `pin_tries_remaining` từ `3 → 0`; sai 3 lần liên tiếp thì đặt `pin_locked = 1` và từ chối mọi xác thực cho tới khi `ADMIN` mở khóa PIN (`UNBLOCK_PIN`).
+- **Bọc khóa 2 tầng KEK–DEK & Mã hóa AES-GCM (`AesCardCipher`, `CardCryptoService`, US09):**
+  - **DEK (Data Encryption Key, AES 128-bit ngẫu nhiên):** dùng để mã hóa hồ sơ thẻ (`cardId|employeeId|fullName|department|position|issuedAt`) bằng **`AES/GCM/NoPadding`** (IV 12 byte ngẫu nhiên, tag xác thực 128-bit, **AAD = `cardId`**).
+  - **KEK (Key Encryption Key, 128-bit):** dẫn xuất từ mã PIN qua `PBKDF2WithHmacSHA256` (100.000 vòng + `aes_salt_b64`) để **bọc DEK** (`wrapped_dek_b64`). Khóa riêng RSA cũng được bọc bằng DEK.
+  - **Lợi ích thiết kế 2 tầng:** Khi người dùng **đổi PIN**, hệ thống chỉ cần giải bọc 16 byte DEK bằng KEK cũ và bọc lại bằng KEK mới — không phải giải mã/mã hóa lại toàn bộ dữ liệu hồ sơ/ảnh.
+  - **Cơ chế chống giả mạo của AES-GCM (AEAD):** Nếu kẻ gian sửa dù chỉ 1 bit bản mã hoặc copy bản mã sang thẻ khác (sai AAD `cardId`), giải mã sẽ ném `AEADBadTagException` → ghi nhận `FORGERY_DETECTED` và đặt `cryptoVerified = false`.
+  - **Phân biệt giả mạo vs. lệch hồ sơ hợp lệ:** Nếu giải mã AES thành công nhưng `fullName`/`department`/`position` khác bảng `employees` (do US05 mới cập nhật nhân sự), hệ thống báo *cần đồng bộ lại hồ sơ lên thẻ* chứ không báo oan là thẻ giả.
+- **Xác thực khóa công khai RSA-2048 Challenge-Response (`RsaCardAuthenticator`, US09):**
+  - Mỗi thẻ có cặp khóa `RSA-2048`: Public Key (`X.509`) lưu phía Host, Private Key được bọc AES-GCM bằng DEK.
+  - Khi xác thực: Host sinh **nonce ngẫu nhiên** → thẻ giải bọc Private Key (sau khi xác thực PIN) ký bằng **`SHA256withRSA`** → Host xác minh chữ ký bằng Public Key. Nonce ngẫu nhiên mỗi phiên giúp chống tấn công phát lại (**replay attack**).
+
+### 1.10. Quản lý nhân viên & Xuất báo cáo CSV an toàn (US05–US06)
+- **Bảo toàn toàn vẹn tham chiếu (`EmployeeManagementService`, US05):** Không cho xóa cứng nhân viên đã có thẻ ảo hoặc dữ liệu lịch sử (chấm công, tài khoản, quyền tạm); bắt buộc chuyển sang trạng thái *"Ngừng làm việc"* (`active = false`).
+- **Xuất CSV an toàn (`AttendanceReportService`, US06):**
+  - Ghi đầu file **UTF-8 BOM (`\uFEFF`)** để Microsoft Excel mở không bị lỗi font tiếng Việt.
+  - Escape đúng chuẩn **RFC-4180** (bọc dấu `"` khi có dấu phẩy, xuống dòng, dấu ngoặc kép) và ghi atomic (`.csv.tmp` → `ATOMIC_MOVE`).
+  - **Chống CSV Formula Injection:** tự thêm tiền tố `'` trước ô bắt đầu bằng `=`, `+`, `@`, hoặc `-<chữ>` để ngăn Excel thực thi công thức độc hại khi mở file xuất.
+  - Siết phạm vi `USER` qua `resolveScopedEmployeeId(...)`: tài khoản thường chỉ xem và xuất dữ liệu của chính mình.
+
 ---
 
-## 2. Thứ tự đọc Codebase tối ưu
+## 2. Thứ tự đọc Codebase tối ưu (đủ 13/13 US)
 
-Nên đọc theo chiều **từ lõi chip đi ra giao diện** (6 chặng, mỗi chặng hiểu xong lý thuyết tương ứng ở Mục 1):
+Nên đọc theo chiều **từ lõi chip đi ra giao diện** (6 chặng, mỗi chặng gắn với khối lý thuyết ở Mục 1):
 
 1. **Chặng 1 — Lõi Java Card Applet (Chip):**
    - `src/com/nhom11/smartcard/EmployeeCardApplet.java`
    - `configurations/EmployeeSmartCard.conf`
 2. **Chặng 2 — Mô hình dữ liệu (Models):**
-   - `host/src/com/nhom11/smartcard/host/model/` (`Employee`, `VirtualCard`, `CardStatus`, `Area`, `AccessRule`, `TemporaryGrant`, `AttendanceRecord`, `WorkShift`, `AccessAttemptLog`)
-3. **Chặng 3 — Tầng giao tiếp thẻ & Lưu trữ (Providers & Repositories):**
-   - `CardGateway.java` → `SwitchableCardGateway.java` → `VirtualStoreCardGateway.java`
-   - `PhotoTransfer.java` → `ApduSimulatorCardGateway.java`
-   - `FileAccessPolicyProvider.java`, `FileAttendanceRepository.java`, `FileAccessLogRepository.java`
-4. **Chặng 4 — Tầng nghiệp vụ cốt lõi (Services):**
-   - Bảo mật & vòng đời: `AccountService.java`, `CardLifecycleService.java`
-   - Ảnh 16 KiB: `PhotoPreparation.java`, `CardPhotoService.java`
-   - Chấm công & ra vào: `AttendanceService.java`, `ShiftPairingService.java`, `AttendanceStatisticsService.java`, `AccessControlService.java`
-5. **Chặng 5 — Tầng giao diện Swing (UI):**
+   - `host/src/com/nhom11/smartcard/host/model/` (`Employee`, `VirtualCard`, `CardStatus`, `CardSecurityProfile`, `SecurityTestLog`, `Area`, `AccessRule`, `TemporaryGrant`, `AttendanceRecord`, `WorkShift`, `AccessAttemptLog`)
+3. **Chặng 3 — Tầng CSDL SQLite, Giao tiếp thẻ & Mật mã (`db/`, `provider/`, `crypto/`):**
+   - CSDL: `SqliteDatabase.java` → `SqliteEmployeeProvider`, `SqliteVirtualCardProvider`, `SqliteAccessPolicyProvider`, `SqliteAttendanceRepository`, `SqliteAccessLogRepository`, `SqliteCardSecurityRepository`
+   - Giao tiếp thẻ: `CardGateway.java` → `SwitchableCardGateway.java` → `VirtualStoreCardGateway.java` → `PhotoTransfer.java` → `ApduSimulatorCardGateway.java`
+   - Mật mã: `AesCardCipher.java`, `RsaCardAuthenticator.java`
+4. **Chặng 4 — Tầng nghiệp vụ cốt lõi (`service/`):**
+   - Bảo mật Host & vòng đời thẻ: `AccountService.java`, `CardLifecycleService.java`
+   - Nhân sự & báo cáo (US05–06): `EmployeeManagementService.java`, `AttendanceReportService.java`
+   - Thẻ, PIN, AES/RSA & Ảnh (US07–09): `CardIssuanceService.java`, `CardPinService.java`, `CardCryptoService.java`, `PhotoPreparation.java`, `CardPhotoService.java`
+   - Chấm công & ra vào (US10–13): `AttendanceService.java`, `ShiftPairingService.java`, `AttendanceStatisticsService.java`, `AccessControlService.java`
+5. **Chặng 5 — Tầng giao diện Swing (`ui/`):**
    - Điểm vào & điều phối phiên/vai trò: `MainApp.java` → `LoginPanel.java` → `AccountPanel.java`
-   - Các màn hình chức năng: `AttendancePanel.java`, `ShiftCalculationPanel.java`, `StatisticsPanel.java`, `AccessSimulationPanel.java`, `AccessPolicyPanel.java`, `EmployeePhotoWidget.java`
-6. **Chặng 6 — Bộ kiểm thử tự động (Tests — cách nhanh nhất để xem kịch bản đầu vào/đầu ra):**
-   - `host/test/com/nhom11/smartcard/host/`: `AccountServiceTest`, `CardLifecycleServiceTest`, `PolicyAuthorizationTest`, `AccessPolicyManagementTest`, `PhotoPreparationTest`, `PhotoTransferTest`, `CardPhotoServiceTest`, `AttendanceAndAccessTest`.
+   - Các tab chức năng: `AttendancePanel`, `ShiftCalculationPanel`, `AttendanceReportPanel`, `StatisticsPanel`, `AccessSimulationPanel`, `EmployeeManagementPanel`, `CardManagementPanel`, `SecuritySimulationPanel`, `AccessPolicyPanel`, `EmployeePhotoWidget`, `PinDialog`
+6. **Chặng 6 — 14 bộ kiểm thử tự động (`host/test/com/nhom11/smartcard/host/`):**
+   - `AccountServiceTest`, `CardLifecycleServiceTest`, `PolicyAuthorizationTest`, `AccessPolicyManagementTest`, `PhotoPreparationTest`, `PhotoTransferTest`, `CardPhotoServiceTest`, `SqliteDatabaseTest`, `EmployeeManagementServiceTest`, `AttendanceReportServiceTest`, `CardIssuanceServiceTest`, `CardPinServiceTest`, `CardCryptoSecurityTest`, `AttendanceAndAccessTest`.
+
+---
+
+## 3. Bộ câu hỏi vấn đáp trọng tâm (ôn nhanh trước buổi báo cáo)
+
+1. **Tại sao không `new` object trong `EmployeeCardApplet.process()` và tại sao phải dùng `JCSystem.beginTransaction()`?**
+   - Thẻ thông minh có EEPROM rất nhỏ và hạn chế thu gom rác (GC); cấp phát động liên tục sẽ làm cạn bộ nhớ và hỏng thẻ. `beginTransaction()`/`commitTransaction()` bảo vệ tính nguyên tử khi rút thẻ đột ngột (card tear) để không lưu dở dang nửa chừng.
+2. **Mã hóa thông tin trên thẻ dùng thuật toán gì? Tại sao dùng mô hình 2 tầng KEK → DEK thay vì dùng khóa từ PIN mã hóa trực tiếp?**
+   - Dùng **AES-GCM 128-bit** (vừa mã hóa vừa xác thực toàn vẹn qua tag 128-bit + AAD=`cardId`). Dùng 2 tầng giúp khi người dùng **đổi PIN** chỉ cần giải bọc và bọc lại 16 byte DEK bằng KEK mới, không phải mã hóa lại toàn bộ hồ sơ/ảnh.
+3. **Làm sao phát hiện thẻ giả mạo hoặc bị sửa dữ liệu?**
+   - 2 lớp: (1) Sửa byte bản mã AES-GCM hoặc gắn sang thẻ khác (sai AAD `cardId`) sẽ lỗi `AEADBadTagException` → `FORGERY_DETECTED`; (2) Xác thực **RSA-2048 Challenge-Response** (`SHA256withRSA`) ký nonce ngẫu nhiên — thẻ giả không có Private Key khớp Public Key trên Host sẽ bị từ chối, đồng thời nonce chống replay attack.
+4. **Phần nào đang chạy thật trên chip `jcsl`/`jcsw.exe`, phần nào đang mô phỏng ở tầng Host/SQLite?**
+   - **Đã chạy thật trên chip (`smartcard.cap`):** 5 thẻ độc lập theo AID (`112233445501`..`05`), `VERIFY_PIN` 3 lần sai (`0x20`), đổi/đọc trạng thái thẻ (`0x30`/`0x34`), bitmask 32 khu vực (`0x32`), chấm công (`0x40`/`0x42`), kiểm tra ra vào (`0x50`), và lưu/đọc ảnh 16 KiB (`0x10`–`0x14`).
+   - **Đang chạy mô phỏng ở Host/SQLite (dự kiến đồng bộ thêm xuống chip ở Mốc Lần 2):** đổi/mở khóa PIN mở rộng (`0x22`/`0x24`), lưu hồ sơ AES-GCM và ký RSA trực tiếp trên chip (`0x60..0x66`).
+5. **Tại sao lưu ảnh tối đa 16 KiB và phải cắt thành từng mảnh 128 byte?**
+   - EEPROM thẻ nhỏ (cài 5 thẻ × 16 KiB = 80 KiB vừa đủ trên `jcsw.exe`), còn gói Short APDU chỉ chở tối đa 255 byte nên phải phân mảnh 128 byte qua chuỗi `BEGIN → WRITE* → FINISH` và `INFO → READ*`.
+6. **Tại sao khi đồng bộ trạng thái thẻ/ảnh với `jcsl` lại gửi xuống chip trước rồi mới lưu Host?**
+   - Để tránh lệch trạng thái giữa 2 phía: nếu mất kết nối hoặc chip từ chối (VD `0x6985` khi cố mở lại thẻ `REVOKED`), Host không ghi đè dữ liệu cũ.
+7. **Mật khẩu tài khoản Host (US04) và PIN thẻ ảo (US08) được bảo vệ thế nào? Chống chiếm quyền khi phiên `ADMIN` đang mở ra sao?**
+   - Đều lưu bằng `PBKDF2WithHmacSHA256` (210.000 vòng + salt ngẫu nhiên 16 byte), so sánh constant-time `MessageDigest.isEqual`, không lưu bản rõ. Chống chiếm quyền bằng: (a) `ADMIN` không được đổi mật khẩu người khác (chính chủ tự đổi), (b) thao tác tạo/nâng-hạ quyền/xóa `ADMIN` bắt buộc **step-up re-authentication** (nhập lại mật khẩu `ADMIN` hiện tại), (c) cấm xóa `ADMIN` cuối cùng.
+8. **Tại sao `ADMIN` có thể chọn mọi thẻ ở US10/US12, trong khi `USER` chỉ thấy dữ liệu của chính mình?**
+   - Trong đồ án, màn hình `ADMIN` kiêm công cụ mô phỏng đầu đọc để demo nhanh các kịch bản (thẻ khóa, thu hồi, ca thiếu giờ) trên 1 cửa sổ; còn ở chế độ `USER`, hệ thống lọc chặt theo `employeeId` gắn với tài khoản và ẩn toàn bộ nút chỉnh giờ/tua ngày/đổi trạng thái. Ngoài thực tế, `ADMIN` chỉ xem báo cáo/thống kê (Separation of Duties).
