@@ -22,6 +22,8 @@ public class EmployeeCardApplet extends Applet {
     private static final byte INS_PHOTO_INFO = (byte) 0x14;
 
     private static final byte INS_VERIFY_PIN = (byte) 0x20;
+    private static final byte INS_CHANGE_PIN = (byte) 0x22;
+    private static final byte INS_UNBLOCK_PIN = (byte) 0x24;
     private static final byte INS_SET_CARD_STATUS = (byte) 0x30;
     private static final byte INS_SET_AREA_MASK = (byte) 0x32;
     private static final byte INS_GET_CARD_STATUS = (byte) 0x34;
@@ -50,6 +52,7 @@ public class EmployeeCardApplet extends Applet {
     private static final short SW_CARD_LOCKED_OR_REVOKED = (short) 0x6983;
 
     private static final byte PIN_TRY_LIMIT = (byte) 3;
+    private static final byte MIN_PIN_SIZE = (byte) 4;
     private static final byte MAX_PIN_SIZE = (byte) 8;
     private static final short AREA_MASK_SIZE = (short) 4;
     private static final short MAX_AREA_ID = (short) 32;
@@ -194,6 +197,12 @@ public class EmployeeCardApplet extends Applet {
             case INS_VERIFY_PIN:
                 handleVerifyPin(apdu, buf);
                 break;
+            case INS_CHANGE_PIN:
+                handleChangePin(apdu, buf);
+                break;
+            case INS_UNBLOCK_PIN:
+                handleUnblockPin(apdu, buf);
+                break;
             case INS_SET_CARD_STATUS:
                 handleSetCardStatus(apdu, buf);
                 break;
@@ -246,6 +255,91 @@ public class EmployeeCardApplet extends Applet {
             }
             ISOException.throwIt((short) ((short) 0x63C0 | remaining));
         }
+    }
+
+    /**
+     * Changes the cardholder PIN after verifying the current PIN.
+     *
+     * @param apdu
+     *            current APDU
+     * @param buf
+     *            APDU buffer
+     */
+    private void handleChangePin(APDU apdu, byte[] buf) {
+        if (buf[ISO7816.OFFSET_P1] != (byte) 0x00 || buf[ISO7816.OFFSET_P2] != (byte) 0x00) {
+            ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        }
+        if (cardStatus != STATUS_ACTIVE || pin.getTriesRemaining() == (byte) 0) {
+            ISOException.throwIt(SW_CARD_LOCKED_OR_REVOKED);
+        }
+
+        short lc = apdu.setIncomingAndReceive();
+        if (lc < (short) 2) {
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        short oldLen = (short) (buf[ISO7816.OFFSET_CDATA] & (short) 0x00FF);
+        if (oldLen < (short) 1 || oldLen > (short) (MAX_PIN_SIZE & (short) 0x00FF)
+                || (short) (1 + oldLen) >= lc) {
+            Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        short newLenOffset = (short) (ISO7816.OFFSET_CDATA + 1 + oldLen);
+        short newLen = (short) (buf[newLenOffset] & (short) 0x00FF);
+        if (newLen < (short) (MIN_PIN_SIZE & (short) 0x00FF)
+                || newLen > (short) (MAX_PIN_SIZE & (short) 0x00FF)
+                || (short) (2 + oldLen + newLen) != lc) {
+            Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        boolean matched = pin.check(buf, (short) (ISO7816.OFFSET_CDATA + 1), (byte) oldLen);
+        if (!matched) {
+            Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+            short remaining = (short) (pin.getTriesRemaining() & (short) 0x000F);
+            if (remaining == (short) 0) {
+                ISOException.throwIt(SW_CARD_LOCKED_OR_REVOKED);
+            }
+            ISOException.throwIt((short) ((short) 0x63C0 | remaining));
+        }
+
+        pin.update(buf, (short) (newLenOffset + 1), (byte) newLen);
+        Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+    }
+
+    /**
+     * Unblocks and resets the cardholder PIN when the card is not revoked.
+     *
+     * @param apdu
+     *            current APDU
+     * @param buf
+     *            APDU buffer
+     */
+    private void handleUnblockPin(APDU apdu, byte[] buf) {
+        if (buf[ISO7816.OFFSET_P1] != (byte) 0x00 || buf[ISO7816.OFFSET_P2] != (byte) 0x00) {
+            ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        }
+        if (cardStatus == STATUS_REVOKED) {
+            ISOException.throwIt(SW_CARD_LOCKED_OR_REVOKED);
+        }
+
+        short lc = apdu.setIncomingAndReceive();
+        if (lc < (short) 2) {
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        short newLen = (short) (buf[ISO7816.OFFSET_CDATA] & (short) 0x00FF);
+        if (newLen < (short) (MIN_PIN_SIZE & (short) 0x00FF)
+                || newLen > (short) (MAX_PIN_SIZE & (short) 0x00FF)
+                || (short) (1 + newLen) != lc) {
+            Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        pin.resetAndUnblock();
+        pin.update(buf, (short) (ISO7816.OFFSET_CDATA + 1), (byte) newLen);
+        Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
     }
 
     /**
