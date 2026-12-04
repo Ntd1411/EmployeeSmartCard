@@ -325,39 +325,53 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                             "install", String.class, String.class, String.class, Object[].class);
                     Method uninstallMethod = amSessionClass.getMethod("uninstall", String[].class);
                     Method unloadMethod = amSessionClass.getMethod("unload", String.class);
+                    Method unloadRelatedMethod = amSessionClass.getMethod("unload", String.class, boolean.class);
                     Method closeMethod = amSessionClass.getMethod("close");
                     Class<?> scriptableClass = Class.forName(SCRIPTABLE_CLASS, true, combinedLoader);
                     Method runMethod = scriptableClass.getMethod("run", Object.class);
 
-                    // Best-effort uninstall of legacy single AID and any existing card instance AIDs.
-                    List<String> installedAids = new ArrayList<>();
-                    if (isAidSelectable(basicChannel, APPLET_AID)) {
-                        installedAids.add("aid:" + formatAidHex(APPLET_AID));
-                    }
-                    for (VirtualCard vc : cardSnapshot) {
-                        byte[] cardAid = resolveAppletAid(vc.getCardId());
-                        String aidStr = "aid:" + formatAidHex(cardAid);
-                        if (!installedAids.contains(aidStr) && isAidSelectable(basicChannel, cardAid)) {
-                            installedAids.add(aidStr);
-                        }
-                    }
-                    if (!installedAids.isEmpty()) {
-                        try {
-                            Object cleanup = openSessionMethod.invoke(ams, ISD_AID_STR);
-                            uninstallMethod.invoke(cleanup, (Object) installedAids.toArray(new String[0]));
-                            closeMethod.invoke(cleanup);
-                            runMethod.invoke(cleanup, basicChannel);
-                        } catch (Exception ignored) {
-                            // Continue to unload attempt even if individual uninstall fails.
-                        }
-                    }
+                    // Best-effort removal of existing instances and package before loading new CAP.
+                    boolean packageUnloaded = false;
                     try {
-                        Object pkgCleanup = openSessionMethod.invoke(ams, ISD_AID_STR);
-                        unloadMethod.invoke(pkgCleanup, PACKAGE_AID_STR);
-                        closeMethod.invoke(pkgCleanup);
-                        runMethod.invoke(pkgCleanup, basicChannel);
+                        Object pkgRelatedCleanup = openSessionMethod.invoke(ams, ISD_AID_STR);
+                        unloadRelatedMethod.invoke(pkgRelatedCleanup, PACKAGE_AID_STR, Boolean.TRUE);
+                        closeMethod.invoke(pkgRelatedCleanup);
+                        Object res = runMethod.invoke(pkgRelatedCleanup, basicChannel);
+                        packageUnloaded = firstNonOkStatusWord(res) == SW_NO_ERROR;
                     } catch (Exception ignored) {
-                        // Package may not have been loaded yet.
+                        // Package may not have been loaded yet or delete-related failed; try per-AID cleanup below.
+                    }
+
+                    if (!packageUnloaded) {
+                        List<String> installedAids = new ArrayList<>();
+                        if (isAidSelectable(basicChannel, APPLET_AID)) {
+                            installedAids.add("aid:" + formatAidHex(APPLET_AID));
+                        }
+                        for (VirtualCard vc : cardSnapshot) {
+                            byte[] cardAid = resolveAppletAid(vc.getCardId());
+                            String aidStr = "aid:" + formatAidHex(cardAid);
+                            if (!installedAids.contains(aidStr) && isAidSelectable(basicChannel, cardAid)) {
+                                installedAids.add(aidStr);
+                            }
+                        }
+                        for (String aidStr : installedAids) {
+                            try {
+                                Object cleanup = openSessionMethod.invoke(ams, ISD_AID_STR);
+                                uninstallMethod.invoke(cleanup, (Object) new String[] { aidStr });
+                                closeMethod.invoke(cleanup);
+                                runMethod.invoke(cleanup, basicChannel);
+                            } catch (Exception ignored) {
+                                // Continue per-AID cleanup.
+                            }
+                        }
+                        try {
+                            Object pkgCleanup = openSessionMethod.invoke(ams, ISD_AID_STR);
+                            unloadMethod.invoke(pkgCleanup, PACKAGE_AID_STR);
+                            closeMethod.invoke(pkgCleanup);
+                            runMethod.invoke(pkgCleanup, basicChannel);
+                        } catch (Exception ignored) {
+                            // Package may not have been loaded yet.
+                        }
                     }
 
                     // Load CAP once and install one independent applet instance per card.
@@ -378,7 +392,13 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                                 new Object[0]);
                     }
                     closeMethod.invoke(deploySession);
-                    runMethod.invoke(deploySession, basicChannel);
+                    Object deployResult = runMethod.invoke(deploySession, basicChannel);
+                    int deployFailSw = firstNonOkStatusWord(deployResult);
+                    if (deployFailSw != SW_NO_ERROR) {
+                        throw new IllegalStateException(
+                                "Nạp smartcard.cap / cài đặt 5 thẻ thất bại trên jcsl (SW="
+                                        + String.format("0x%04X", deployFailSw) + ").");
+                    }
 
                     // Mirror initial LOCKED / REVOKED lifecycle state onto corresponding chip instances.
                     VirtualCard initialSelectedCard = null;
@@ -1343,6 +1363,21 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             sb.append(String.format("%02X", b));
         }
         return sb.toString();
+    }
+
+    private static int firstNonOkStatusWord(Object scriptResult) {
+        if (!(scriptResult instanceof List<?>)) {
+            return SW_NO_ERROR;
+        }
+        for (Object item : (List<?>) scriptResult) {
+            if (item instanceof ResponseAPDU) {
+                int sw = ((ResponseAPDU) item).getSW();
+                if (sw != SW_NO_ERROR) {
+                    return sw;
+                }
+            }
+        }
+        return SW_NO_ERROR;
     }
 
     private static void closeLoaderQuietly(URLClassLoader loader) {

@@ -150,6 +150,7 @@
 | Member | Task | Status | Output | Time |
 |--------|------|--------|--------|------|
 | Antigravity | Bổ sung APDU đổi PIN (`0x22`) & mở khóa PIN (`0x24`) vào `EmployeeCardApplet` và tái sinh `smartcard.cap` | ✅ Done | Thêm `INS_CHANGE_PIN` (`0x22`) và `INS_UNBLOCK_PIN` (`0x24`) vào `EmployeeCardApplet.java` (kiểm tra P1/P2, trạng thái thẻ, độ dài PIN 4–8 byte, xóa bộ đệm APDU sau xử lý); biên dịch lại với JDK `-source 10 -target 10` và tái sinh `deliverables/EmployeeSmartCard/com/nhom11/smartcard/javacard/smartcard.{cap,jca,exp}` (JCDK Converter v26.0, 0 lỗi); kiểm thử trực tiếp 10 kịch bản APDU trên `jcsl` cô lập cùng `AttendanceAndAccessTest` (28/28 pass) và `CardPinServiceTest` (22/22 pass). | 15m |
+| Antigravity | Sửa lỗi `deployMultiCards` gỡ/cài lại gói CAP âm thầm thất bại khi trên `jcsl` còn nhiều instance | ✅ Done | Trong `ApduSimulatorCardGateway.deployMultiCards`, dùng `unload(PACKAGE_AID_STR, true)` để gỡ sạch gói và các instance liên quan (kèm fallback gỡ từng AID một) và kiểm tra chặt `SW=0x9000` từ `AMSession.run(...)` thay vì bỏ qua danh sách `ResponseAPDU`; tái kiểm thử kịch bản 6 AID cũ → `deployMultiCards` → `0x22`/`0x24` trên `jcsl` cô lập và chạy test Host đều đạt. | 10m |
 
 **Tổng kết ngày:** Hoàn thiện xử lý đổi PIN và mở khóa/đặt lại PIN thật trên chip `jcsl` (Mức 1) và đồng bộ file CAP mới.
 
