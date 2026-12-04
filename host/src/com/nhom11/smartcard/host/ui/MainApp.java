@@ -35,6 +35,7 @@ import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GraphicsEnvironment;
 import java.awt.GridLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -42,6 +43,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Locale;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -62,17 +64,58 @@ import javax.swing.UIManager;
 public class MainApp {
 
     public static void main(String[] args) {
+        configureLinuxDisplayDefaults();
         SwingUtilities.invokeLater(() -> {
             installLookAndFeel();
             new MainApp().showWindow();
         });
     }
 
+    private static void configureLinuxDisplayDefaults() {
+        String osName = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (!osName.contains("linux")) {
+            return;
+        }
+        if (System.getProperty("awt.useSystemAAFontSettings") == null) {
+            System.setProperty("awt.useSystemAAFontSettings", "lcd");
+        }
+        if (System.getProperty("swing.aatext") == null) {
+            System.setProperty("swing.aatext", "true");
+        }
+        boolean isWayland = System.getenv("WAYLAND_DISPLAY") != null
+                || "wayland".equalsIgnoreCase(System.getenv("XDG_SESSION_TYPE"));
+        if (isWayland && System.getProperty("sun.java2d.uiScale") == null) {
+            System.setProperty("sun.java2d.uiScale", "2");
+        }
+    }
+
     private static void installLookAndFeel() {
         try {
-            UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            String systemLaf = UIManager.getSystemLookAndFeelClassName();
+            if (systemLaf != null && systemLaf.contains("GTKLookAndFeel")) {
+                for (UIManager.LookAndFeelInfo info : UIManager.getInstalledLookAndFeels()) {
+                    if ("Nimbus".equals(info.getName())) {
+                        UIManager.setLookAndFeel(info.getClassName());
+                        applyNimbusLinuxFont();
+                        return;
+                    }
+                }
+            }
+            UIManager.setLookAndFeel(systemLaf);
         } catch (Exception ignored) {
             // Fall back to default Swing look and feel.
+        }
+    }
+
+    private static void applyNimbusLinuxFont() {
+        String[] families = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        for (String family : families) {
+            if ("Noto Sans".equals(family)) {
+                Font current = UIManager.getFont("defaultFont");
+                int size = current != null ? current.getSize() : 12;
+                UIManager.put("defaultFont", new Font("Noto Sans", Font.PLAIN, size));
+                return;
+            }
         }
     }
 
