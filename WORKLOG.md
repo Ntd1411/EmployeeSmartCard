@@ -151,8 +151,9 @@
 |--------|------|--------|--------|------|
 | Antigravity | Bổ sung APDU đổi PIN (`0x22`) & mở khóa PIN (`0x24`) vào `EmployeeCardApplet` và tái sinh `smartcard.cap` | ✅ Done | Thêm `INS_CHANGE_PIN` (`0x22`) và `INS_UNBLOCK_PIN` (`0x24`) vào `EmployeeCardApplet.java` (kiểm tra P1/P2, trạng thái thẻ, độ dài PIN 4–8 byte, xóa bộ đệm APDU sau xử lý); biên dịch lại với JDK `-source 10 -target 10` và tái sinh `deliverables/EmployeeSmartCard/com/nhom11/smartcard/javacard/smartcard.{cap,jca,exp}` (JCDK Converter v26.0, 0 lỗi); kiểm thử trực tiếp 10 kịch bản APDU trên `jcsl` cô lập cùng `AttendanceAndAccessTest` (28/28 pass) và `CardPinServiceTest` (22/22 pass). | 15m |
 | Antigravity | Sửa lỗi `deployMultiCards` gỡ/cài lại gói CAP âm thầm thất bại khi trên `jcsl` còn nhiều instance | ✅ Done | Trong `ApduSimulatorCardGateway.deployMultiCards`, dùng `unload(PACKAGE_AID_STR, true)` để gỡ sạch gói và các instance liên quan (kèm fallback gỡ từng AID một) và kiểm tra chặt `SW=0x9000` từ `AMSession.run(...)` thay vì bỏ qua danh sách `ResponseAPDU`; tái kiểm thử kịch bản 6 AID cũ → `deployMultiCards` → `0x22`/`0x24` trên `jcsl` cô lập và chạy test Host đều đạt. | 10m |
+| Antigravity | Lưu và đọc hồ sơ nhân viên mã hóa AES-GCM trực tiếp trên chip `jcsl` (`INS 0x64`/`0x66`) | ✅ Done | Thêm `INS_WRITE_ENC_PROFILE` (`0x64`) & `INS_READ_ENC_PROFILE` (`0x66`) kèm buffer `250B` có cổng PIN vào `EmployeeCardApplet.java` và tái sinh `smartcard.cap` (0 lỗi); bổ sung `writeEncryptedProfile`/`readEncryptedProfile` trong `ApduSimulatorCardGateway`, nối `CardCryptoService` (`verifyCardSecurity` đọc từ chip `jcsl`, `syncCardProfileWithEmployee` ghi chip trước → SQLite sau, `pushProfileToChipIfConnected`) và tự đẩy hồ sơ khi bấm `Cài 5 thẻ lên jcsl` trong `MainApp`; kiểm thử 7 kịch bản end-to-end trên `jcsl` (`129 bytes`) cùng 5 bộ test Host đều đạt. | 20m |
 
-**Tổng kết ngày:** Hoàn thiện xử lý đổi PIN và mở khóa/đặt lại PIN thật trên chip `jcsl` (Mức 1) và đồng bộ file CAP mới.
+**Tổng kết ngày:** Hoàn thiện xử lý đổi PIN (`0x22`), mở khóa PIN (`0x24`) và lưu/đọc hồ sơ nhân viên mã hóa AES (`0x64`/`0x66`) thật trên chip `jcsl`, đồng bộ file CAP mới.
 
 ---
 

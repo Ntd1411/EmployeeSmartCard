@@ -11,6 +11,8 @@ import com.nhom11.smartcard.host.model.SecurityOperation;
 import com.nhom11.smartcard.host.model.SecurityOutcome;
 import com.nhom11.smartcard.host.model.SecurityTestLog;
 import com.nhom11.smartcard.host.model.VirtualCard;
+import com.nhom11.smartcard.host.provider.ApduSimulatorCardGateway;
+import com.nhom11.smartcard.host.provider.CardGateway;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -35,6 +37,7 @@ public final class CardCryptoService {
     private final SqliteVirtualCardProvider cardProvider;
     private final SqliteCardSecurityRepository securityRepository;
     private final EmployeeProvider employeeProvider;
+    private final ApduSimulatorCardGateway simulatorGateway;
     private final Runnable requireAdmin;
 
     public CardCryptoService(
@@ -42,9 +45,19 @@ public final class CardCryptoService {
             SqliteCardSecurityRepository securityRepository,
             EmployeeProvider employeeProvider,
             Runnable requireAdmin) {
+        this(cardProvider, securityRepository, employeeProvider, null, requireAdmin);
+    }
+
+    public CardCryptoService(
+            SqliteVirtualCardProvider cardProvider,
+            SqliteCardSecurityRepository securityRepository,
+            EmployeeProvider employeeProvider,
+            ApduSimulatorCardGateway simulatorGateway,
+            Runnable requireAdmin) {
         this.cardProvider = Objects.requireNonNull(cardProvider, "cardProvider");
         this.securityRepository = Objects.requireNonNull(securityRepository, "securityRepository");
         this.employeeProvider = Objects.requireNonNull(employeeProvider, "employeeProvider");
+        this.simulatorGateway = simulatorGateway;
         this.requireAdmin = Objects.requireNonNull(requireAdmin, "requireAdmin");
     }
 
@@ -160,6 +173,66 @@ public final class CardCryptoService {
                         "PHÁT HIỆN GIẢ MẠO: Định danh giải mã AES không khớp thẻ " + id + "!");
             }
 
+            boolean readFromChip = false;
+            int chipBlobLen = 0;
+            if (simulatorGateway != null && simulatorGateway.isConnected()) {
+                CardGateway.CardGatewayResult chipPinRes = simulatorGateway.verifyPin(id, pinCopy);
+                if (!chipPinRes.isSuccess()) {
+                    return CryptoVerificationResult.rejected(id, chipPinRes.getMessage());
+                }
+                Optional<byte[]> chipBlobOpt;
+                try {
+                    chipBlobOpt = simulatorGateway.readEncryptedProfile(id);
+                    if (chipBlobOpt.isEmpty()) {
+                        CardGateway.CardGatewayResult pushRes = simulatorGateway.writeEncryptedProfile(
+                                id,
+                                dec.decode(profile.getProfileIvB64()),
+                                dec.decode(profile.getEncryptedProfileB64()));
+                        if (!pushRes.isSuccess()) {
+                            return CryptoVerificationResult.rejected(id, pushRes.getMessage());
+                        }
+                        chipBlobOpt = simulatorGateway.readEncryptedProfile(id);
+                    }
+                } catch (IllegalStateException ex) {
+                    return CryptoVerificationResult.rejected(id, ex.getMessage());
+                }
+                if (chipBlobOpt.isEmpty()) {
+                    return CryptoVerificationResult.rejected(id, "Không đọc được bản mã hồ sơ AES từ chip jcsl.");
+                }
+
+                byte[] chipBlob = chipBlobOpt.get();
+                chipBlobLen = chipBlob.length;
+                if (chipBlob.length <= AesCardCipher.GCM_IV_BYTES) {
+                    cardProvider.updateVerificationFlags(id, card.isPinVerified(), false);
+                    securityRepository.recordLog(id, SecurityOperation.AES_VERIFY, SecurityOutcome.FORGERY_DETECTED,
+                            "Dữ liệu AES đọc từ chip jcsl bị cắt ngắn bất thường.");
+                    return CryptoVerificationResult.forgery(id,
+                            "PHÁT HIỆN GIẢ MẠO: Bản mã hồ sơ AES đọc từ chip jcsl không hợp lệ!");
+                }
+                byte[] chipIv = Arrays.copyOfRange(chipBlob, 0, AesCardCipher.GCM_IV_BYTES);
+                byte[] chipCt = Arrays.copyOfRange(chipBlob, AesCardCipher.GCM_IV_BYTES, chipBlob.length);
+                AesCardCipher.CardProfilePayload chipDecoded;
+                try {
+                    byte[] chipPlain = AesCardCipher.decryptGcm(dek, chipIv, chipCt, aad);
+                    chipDecoded = AesCardCipher.decodeProfilePayload(chipPlain);
+                } catch (GeneralSecurityException | RuntimeException ex) {
+                    cardProvider.updateVerificationFlags(id, card.isPinVerified(), false);
+                    securityRepository.recordLog(id, SecurityOperation.AES_VERIFY, SecurityOutcome.FORGERY_DETECTED,
+                            "Giải mã AES-GCM bản mã đọc trực tiếp từ chip jcsl thất bại.");
+                    return CryptoVerificationResult.forgery(id,
+                            "PHÁT HIỆN GIẢ MẠO: Bản mã hồ sơ AES trên chip jcsl bị chỉnh sửa hoặc không thuộc thẻ " + id + "!");
+                }
+                if (!id.equals(chipDecoded.getCardId()) || !card.getEmployeeId().equals(chipDecoded.getEmployeeId())) {
+                    cardProvider.updateVerificationFlags(id, card.isPinVerified(), false);
+                    securityRepository.recordLog(id, SecurityOperation.AES_VERIFY, SecurityOutcome.FORGERY_DETECTED,
+                            "Định danh hồ sơ giải mã từ chip jcsl không khớp thẻ/nhân viên gốc.");
+                    return CryptoVerificationResult.forgery(id,
+                            "PHÁT HIỆN GIẢ MẠO: Định danh giải mã AES trên chip jcsl không khớp thẻ " + id + "!");
+                }
+                decoded = chipDecoded;
+                readFromChip = true;
+            }
+
             // Check whether US05 employee record changed since last card encryption (sync warning, not forgery).
             boolean outOfSync = false;
             Optional<Employee> empOpt = employeeProvider.findById(card.getEmployeeId());
@@ -201,11 +274,16 @@ public final class CardCryptoService {
             }
 
             cardProvider.updateVerificationFlags(id, true, true);
+            String chipNote = readFromChip
+                    ? " (đọc trực tiếp bản mã AES " + chipBlobLen + " byte từ chip jcsl)"
+                    : "";
             String msg = outOfSync
-                    ? "Xác minh AES-GCM & RSA-2048 thành công! Lưu ý: Hồ sơ nhân sự (US05) mới hơn dữ liệu trên thẻ, nên đồng bộ lại."
-                    : "Xác minh AES-GCM & RSA-2048 thành công! Dữ liệu nguyên vẹn và thẻ xác thực hợp lệ.";
+                    ? "Xác minh AES-GCM & RSA-2048 thành công" + chipNote
+                            + "! Lưu ý: Hồ sơ nhân sự (US05) mới hơn dữ liệu trên thẻ, nên đồng bộ lại."
+                    : "Xác minh AES-GCM & RSA-2048 thành công" + chipNote
+                            + "! Dữ liệu nguyên vẹn và thẻ xác thực hợp lệ.";
             securityRepository.recordLog(id, SecurityOperation.RSA_CHALLENGE, SecurityOutcome.SUCCESS,
-                    "Xác minh toàn vẹn AES-GCM và Challenge-Response RSA-2048 thành công.");
+                    "Xác minh toàn vẹn AES-GCM" + chipNote + " và Challenge-Response RSA-2048 thành công.");
             return CryptoVerificationResult.success(
                     id,
                     decoded,
@@ -271,6 +349,20 @@ public final class CardCryptoService {
 
             byte[] payload = AesCardCipher.encodeProfilePayload(id, emp, card.getIssuedAt());
             AesCardCipher.GcmEncrypted reEncrypted = AesCardCipher.encryptGcm(dek, payload, aad);
+            boolean syncedToChip = false;
+            if (simulatorGateway != null && simulatorGateway.isConnected()) {
+                CardGateway.CardGatewayResult chipPinRes = simulatorGateway.verifyPin(id, pinCopy);
+                if (!chipPinRes.isSuccess()) {
+                    return CryptoVerificationResult.rejected(id, chipPinRes.getMessage());
+                }
+                CardGateway.CardGatewayResult chipWriteRes = simulatorGateway.writeEncryptedProfile(
+                        id, reEncrypted.getIv(), reEncrypted.getCiphertext());
+                if (!chipWriteRes.isSuccess()) {
+                    return CryptoVerificationResult.rejected(id, chipWriteRes.getMessage());
+                }
+                syncedToChip = true;
+            }
+
             LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
 
             profile.setProfileIvB64(enc.encodeToString(reEncrypted.getIv()));
@@ -278,8 +370,9 @@ public final class CardCryptoService {
             profile.setUpdatedAt(now);
             securityRepository.saveProfile(profile);
 
+            String syncNote = syncedToChip ? " (đã ghi lên chip jcsl và SQLite)" : "";
             securityRepository.recordLog(id, SecurityOperation.PROFILE_SYNC, SecurityOutcome.SUCCESS,
-                    "Đã mã hóa lại và đồng bộ hồ sơ nhân viên " + emp.getEmployeeId() + " lên thẻ bằng AES-GCM.");
+                    "Đã mã hóa lại và đồng bộ hồ sơ nhân viên " + emp.getEmployeeId() + " lên thẻ bằng AES-GCM" + syncNote + ".");
             return CryptoVerificationResult.success(
                     id,
                     AesCardCipher.decodeProfilePayload(payload),
@@ -287,7 +380,7 @@ public final class CardCryptoService {
                     RsaCardAuthenticator.publicKeyFingerprint(profile.getRsaPublicKeyB64()),
                     "-",
                     "-",
-                    "Đã đồng bộ & mã hóa lại hồ sơ nhân viên lên thẻ " + id + ".");
+                    "Đã đồng bộ & mã hóa lại hồ sơ nhân viên lên thẻ " + id + syncNote + ".");
         } finally {
             AesCardCipher.zero(kek);
             AesCardCipher.zero(dek);
@@ -352,6 +445,17 @@ public final class CardCryptoService {
         profile.setUpdatedAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
         securityRepository.saveProfile(profile);
 
+        if (simulatorGateway != null && simulatorGateway.isConnected()) {
+            try {
+                simulatorGateway.writeEncryptedProfile(
+                        id,
+                        Base64.getDecoder().decode(profile.getProfileIvB64()),
+                        tampered);
+            } catch (Exception ignored) {
+                // Chip write requires cached/verified PIN; SQLite tamper still flags verification failure.
+            }
+        }
+
         cardProvider.updateVerificationFlags(id, card.isPinVerified(), false);
         securityRepository.recordLog(id, SecurityOperation.TAMPER_SIMULATION, SecurityOutcome.FORGERY_DETECTED,
                 "Kịch bản sửa đổi AES: đã đảo 1 bit trong bản mã hồ sơ; xác minh kế tiếp sẽ báo lỗi toàn vẹn.");
@@ -413,6 +517,41 @@ public final class CardCryptoService {
             AesCardCipher.zero(dek);
             if (pinCopy != null) Arrays.fill(pinCopy, '\0');
             if (targetPinChars != null) Arrays.fill(targetPinChars, '\0');
+        }
+    }
+
+    /**
+     * Best-effort push of SQLite's AES-GCM encrypted employee profile onto the connected jcsl chip.
+     */
+    public synchronized boolean pushProfileToChipIfConnected(String cardId, char[] pinChars) {
+        if (simulatorGateway == null || !simulatorGateway.isConnected() || cardId == null || cardId.isBlank()) {
+            return false;
+        }
+        String id = cardId.trim();
+        Optional<VirtualCard> cardOpt = cardProvider.findByCardId(id);
+        Optional<CardSecurityProfile> profOpt = securityRepository.findProfile(id);
+        if (cardOpt.isEmpty() || profOpt.isEmpty() || cardOpt.get().getStatus() != CardStatus.ACTIVE) {
+            return false;
+        }
+        char[] pinCopy = pinChars == null ? null : pinChars.clone();
+        try {
+            if (pinCopy == null || pinCopy.length < 4 || pinCopy.length > 8) {
+                return false;
+            }
+            CardGateway.CardGatewayResult pinRes = simulatorGateway.verifyPin(id, pinCopy);
+            if (!pinRes.isSuccess()) {
+                return false;
+            }
+            Base64.Decoder dec = Base64.getDecoder();
+            CardGateway.CardGatewayResult writeRes = simulatorGateway.writeEncryptedProfile(
+                    id,
+                    dec.decode(profOpt.get().getProfileIvB64()),
+                    dec.decode(profOpt.get().getEncryptedProfileB64()));
+            return writeRes.isSuccess();
+        } finally {
+            if (pinCopy != null) {
+                Arrays.fill(pinCopy, '\0');
+            }
         }
     }
 

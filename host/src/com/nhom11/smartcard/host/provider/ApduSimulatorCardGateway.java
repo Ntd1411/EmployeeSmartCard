@@ -62,6 +62,9 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
     public static final int INS_ATTENDANCE_PUNCH = 0x40;
     public static final int INS_GET_LAST_ATTENDANCE = 0x42;
     public static final int INS_CHECK_AREA_ACCESS = 0x50;
+    public static final int INS_WRITE_ENC_PROFILE = 0x64;
+    public static final int INS_READ_ENC_PROFILE = 0x66;
+    public static final int ENC_PROFILE_MAX_SIZE = 250;
     public static final long DEFAULT_CONNECT_TIMEOUT_MS = 4000L;
     public static final long DEFAULT_DEPLOY_TIMEOUT_MS = 15000L;
 
@@ -814,6 +817,79 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             return bytes.length == 0 ? Optional.empty() : Optional.of(bytes);
         } catch (CardException ex) {
             throw new IllegalStateException("Lỗi đọc ảnh từ jcsl: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Writes an AES-GCM encrypted employee profile blob (12-byte IV + ciphertext + tag) onto jcsl (INS=0x64).
+     */
+    public synchronized CardGatewayResult writeEncryptedProfile(String cardId, byte[] iv, byte[] ciphertext) {
+        if (!isConnected()) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
+        }
+        if (iv == null || iv.length != 12 || ciphertext == null || ciphertext.length == 0) {
+            return CardGatewayResult.failure(0x6700, "Dữ liệu hồ sơ mã hóa AES (IV/ciphertext) không hợp lệ.");
+        }
+        byte[] blob = new byte[iv.length + ciphertext.length];
+        if (blob.length > ENC_PROFILE_MAX_SIZE) {
+            return CardGatewayResult.failure(0x6700,
+                    "Bản mã hồ sơ nhân viên (" + blob.length + " byte) vượt giới hạn EEPROM "
+                            + ENC_PROFILE_MAX_SIZE + " byte trên chip.");
+        }
+        System.arraycopy(iv, 0, blob, 0, iv.length);
+        System.arraycopy(ciphertext, 0, blob, iv.length, ciphertext.length);
+
+        try {
+            ensureCardSelected(cardId, true);
+            ResponseAPDU resp = channel.transmit(
+                    new CommandAPDU(CLA_PROPRIETARY, INS_WRITE_ENC_PROFILE, 0x00, 0x00, blob));
+            int sw = resp.getSW();
+            lastApduSummary = "ENC_PROFILE WRITE " + blob.length + " bytes -> SW=" + String.format("%04X", sw);
+            if (sw == SW_NO_ERROR) {
+                return CardGatewayResult.ok(
+                        "Đã ghi hồ sơ nhân viên mã hóa AES (" + blob.length + " byte) lên chip jcsl (SW=0x9000).");
+            }
+            if (sw == 0x6D00) {
+                return CardGatewayResult.failure(sw,
+                        "Applet trên jcsl chưa hỗ trợ ghi hồ sơ AES (INS=0x64, SW=0x6D00). Hãy bấm 'Cài 5 thẻ lên jcsl'.");
+            }
+            return CardGatewayResult.failure(sw, describeStatusWord(sw));
+        } catch (CardException ex) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED,
+                    "Lỗi ghi hồ sơ AES lên jcsl: " + ex.getMessage());
+        } finally {
+            Arrays.fill(blob, (byte) 0);
+        }
+    }
+
+    /**
+     * Reads the AES-GCM encrypted employee profile blob (IV + ciphertext + tag) stored on jcsl (INS=0x66).
+     * Returns empty if the card has not stored an encrypted profile yet (SW=0x6985).
+     */
+    public synchronized Optional<byte[]> readEncryptedProfile(String cardId) {
+        if (!isConnected()) {
+            return Optional.empty();
+        }
+        try {
+            ensureCardSelected(cardId, true);
+            ResponseAPDU resp = channel.transmit(
+                    new CommandAPDU(CLA_PROPRIETARY, INS_READ_ENC_PROFILE, 0x00, 0x00, 256));
+            int sw = resp.getSW();
+            byte[] data = resp.getData();
+            lastApduSummary = "ENC_PROFILE READ " + data.length + " bytes -> SW=" + String.format("%04X", sw);
+            if (sw == SW_CONDITIONS_NOT_SATISFIED) {
+                return Optional.empty();
+            }
+            if (sw == SW_NO_ERROR) {
+                return Optional.of(data);
+            }
+            if (sw == 0x6D00) {
+                throw new IllegalStateException(
+                        "Applet trên jcsl chưa hỗ trợ lệnh đọc hồ sơ AES (INS=0x66, SW=0x6D00). Hãy bấm 'Cài 5 thẻ lên jcsl'.");
+            }
+            throw new IllegalStateException("Lỗi đọc hồ sơ AES từ chip jcsl: " + describeStatusWord(sw));
+        } catch (CardException ex) {
+            throw new IllegalStateException("Lỗi đọc hồ sơ AES từ chip jcsl: " + ex.getMessage(), ex);
         }
     }
 

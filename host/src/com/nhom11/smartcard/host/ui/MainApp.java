@@ -185,7 +185,7 @@ public class MainApp {
             cardPinService = new CardPinService(
                     cardProvider, securityRepository, employeeProvider, apduGateway, accountService::requireAdmin);
             cardCryptoService = new CardCryptoService(
-                    cardProvider, securityRepository, employeeProvider, accountService::requireAdmin);
+                    cardProvider, securityRepository, employeeProvider, apduGateway, accountService::requireAdmin);
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(null,
                     "Không thể khởi tạo hoặc tải CSDL SQLite. Hãy kiểm tra: " + ex.getMessage(),
@@ -303,6 +303,7 @@ public class MainApp {
                 cardProvider,
                 cardCryptoService,
                 () -> {
+                    updateSimulatorTrace.run();
                     if (refreshAllTabsRef[0] != null) {
                         refreshAllTabsRef[0].run();
                     }
@@ -442,6 +443,14 @@ public class MainApp {
                                 ApduSimulatorCardGateway.DEFAULT_DEPLOY_TIMEOUT_MS,
                                 cardProvider.findAll(),
                                 pinChars);
+                        if (pinChars != null && pinChars.length > 0) {
+                            for (VirtualCard vc : cardProvider.findAll()) {
+                                if (vc.getStatus() == com.nhom11.smartcard.host.model.CardStatus.ACTIVE) {
+                                    cardCryptoService.pushProfileToChipIfConnected(vc.getCardId(), pinChars);
+                                }
+                            }
+                            apduGateway.verifyPin("CARD-001", pinChars);
+                        }
                         return new DeployOutcome(true, count, null);
                     } catch (Exception ex) {
                         return new DeployOutcome(false, 0, ex.getMessage());
