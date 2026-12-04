@@ -62,6 +62,7 @@ public final class EmployeeManagementPanel extends JPanel {
     private final JLabel statusBanner = new JLabel("Quản lý hồ sơ nhân viên (US05).");
 
     private boolean adminScope = false;
+    private boolean refreshing = false;
 
     public EmployeeManagementPanel(
             EmployeeManagementService employeeService,
@@ -74,10 +75,7 @@ public final class EmployeeManagementPanel extends JPanel {
         this.photoService = photoService;
         this.onEmployeesChanged = onEmployeesChanged;
         this.photoWidget = photoService != null
-                ? new EmployeePhotoWidget(photoService, () -> {
-                    onGatewayActivity.run();
-                    onEmployeesChanged.run();
-                })
+                ? new EmployeePhotoWidget(photoService, onGatewayActivity)
                 : null;
 
         setLayout(new BorderLayout(8, 8));
@@ -104,38 +102,46 @@ public final class EmployeeManagementPanel extends JPanel {
 
     /** Reloads employee rows from SQLite while keeping selection when possible. */
     public void refreshData() {
-        String prevId = getSelectedEmployeeId();
-        visibleEmployees.clear();
-        tableModel.setRowCount(0);
-
-        String keyword = searchField.getText();
-        Boolean activeFilter = resolveActiveFilter();
-        List<Employee> list = employeeService.search(keyword, activeFilter);
-        for (Employee emp : list) {
-            visibleEmployees.add(emp);
-            tableModel.addRow(new Object[] {
-                emp.getEmployeeId(),
-                emp.getFullName(),
-                emp.getDepartment(),
-                emp.getPosition(),
-                emp.isActive() ? "Đang làm việc" : "Ngừng làm việc",
-                describeLinkedCards(emp.getEmployeeId())
-            });
+        if (refreshing) {
+            return;
         }
+        refreshing = true;
+        try {
+            String prevId = getSelectedEmployeeId();
+            visibleEmployees.clear();
+            tableModel.setRowCount(0);
 
-        int targetRow = -1;
-        if (prevId != null) {
-            for (int i = 0; i < visibleEmployees.size(); i++) {
-                if (prevId.equals(visibleEmployees.get(i).getEmployeeId())) {
-                    targetRow = i;
-                    break;
+            String keyword = searchField.getText();
+            Boolean activeFilter = resolveActiveFilter();
+            List<Employee> list = employeeService.search(keyword, activeFilter);
+            for (Employee emp : list) {
+                visibleEmployees.add(emp);
+                tableModel.addRow(new Object[] {
+                    emp.getEmployeeId(),
+                    emp.getFullName(),
+                    emp.getDepartment(),
+                    emp.getPosition(),
+                    emp.isActive() ? "Đang làm việc" : "Ngừng làm việc",
+                    describeLinkedCards(emp.getEmployeeId())
+                });
+            }
+
+            int targetRow = -1;
+            if (prevId != null) {
+                for (int i = 0; i < visibleEmployees.size(); i++) {
+                    if (prevId.equals(visibleEmployees.get(i).getEmployeeId())) {
+                        targetRow = i;
+                        break;
+                    }
                 }
             }
-        }
-        if (targetRow >= 0) {
-            table.setRowSelectionInterval(targetRow, targetRow);
-        } else if (!visibleEmployees.isEmpty()) {
-            table.setRowSelectionInterval(0, 0);
+            if (targetRow >= 0) {
+                table.setRowSelectionInterval(targetRow, targetRow);
+            } else if (!visibleEmployees.isEmpty()) {
+                table.setRowSelectionInterval(0, 0);
+            }
+        } finally {
+            refreshing = false;
         }
         updateSelectedDetails();
     }
@@ -191,7 +197,7 @@ public final class EmployeeManagementPanel extends JPanel {
         UiTheme.styleTable(table);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getSelectionModel().addListSelectionListener(e -> {
-            if (!e.getValueIsAdjusting()) {
+            if (!e.getValueIsAdjusting() && !refreshing) {
                 updateSelectedDetails();
             }
         });

@@ -72,6 +72,7 @@
 | Member | Task | Status | Output | Time |
 |--------|------|--------|--------|------|
 | Antigravity | Audit nhánh US05–US06 của Nhi, mở PR #8 và cập nhật `docs/code_walkthrough.md` cho đủ 13/13 US | ✅ Done | Audit `EmployeeManagementService` & `AttendanceReportService`, chạy đạt 14/14 bộ test tự động trên Windows (`EmployeeManagementServiceTest` 20/20, `AttendanceReportServiceTest` 19/19, `AttendanceAndAccessTest` 28/28), mở PR #8 (đã merge vào `main`); bổ sung lý thuyết SQLite 10 bảng, US05–US09 (KEK–DEK AES-GCM, RSA-2048 challenge-response, CSV UTF-8 BOM & formula-injection) và bộ 8 câu hỏi vấn đáp vào `docs/code_walkthrough.md`. | 20m |
+| Antigravity | Sửa lỗi đệ quy vô hạn (`StackOverflowError`) khi làm mới `EmployeeManagementPanel` | ✅ Done | Bỏ gọi `onEmployeesChanged.run()` bên trong callback `onGatewayActivity` của `EmployeePhotoWidget` ở `EmployeeManagementPanel` và thêm cờ chống tái nhập `refreshing` trong `refreshData()`; biên dịch và chạy lại test `EmployeeManagementServiceTest` (20/20) & `CardPhotoServiceTest` (9/9) pass. | 5m |
 
 **Tổng kết ngày:** Hoàn tất hợp nhất đủ 13/13 US trên `main` (14/14 bộ test pass 100%) và chuẩn bị trọn bộ tài liệu lý thuyết + câu hỏi vấn đáp cho buổi báo cáo tiến độ 05/12.
 
@@ -137,6 +138,7 @@
 | Member | Task | Status | Output | Time |
 |--------|------|--------|--------|------|
 | Antigravity | Audit nhánh US05–US06 của Nhi, mở PR #8 và cập nhật `docs/code_walkthrough.md` cho đủ 13/13 US | ✅ Done | Audit `EmployeeManagementService` & `AttendanceReportService`, chạy đạt 14/14 bộ test tự động trên Windows (`EmployeeManagementServiceTest` 20/20, `AttendanceReportServiceTest` 19/19, `AttendanceAndAccessTest` 28/28), mở PR #8 (đã merge vào `main`); bổ sung lý thuyết SQLite 10 bảng, US05–US09 (KEK–DEK AES-GCM, RSA-2048 challenge-response, CSV UTF-8 BOM & formula-injection) và bộ 8 câu hỏi vấn đáp vào `docs/code_walkthrough.md`. | 20m |
+| Antigravity | Sửa lỗi đệ quy vô hạn (`StackOverflowError`) khi làm mới `EmployeeManagementPanel` | ✅ Done | Bỏ gọi `onEmployeesChanged.run()` bên trong callback `onGatewayActivity` của `EmployeePhotoWidget` ở `EmployeeManagementPanel` và thêm cờ chống tái nhập `refreshing` trong `refreshData()`; biên dịch và chạy lại test `EmployeeManagementServiceTest` (20/20) & `CardPhotoServiceTest` (9/9) pass. | 5m |
 
 **Tổng kết ngày:** Hoàn tất hợp nhất đủ 13/13 US trên `main` (14/14 bộ test pass 100%) và chuẩn bị trọn bộ tài liệu lý thuyết + câu hỏi vấn đáp cho buổi báo cáo tiến độ 05/12.
 
