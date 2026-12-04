@@ -139,8 +139,21 @@
 |--------|------|--------|--------|------|
 | Antigravity | Audit nhánh US05–US06 của Nhi, mở PR #8 và cập nhật `docs/code_walkthrough.md` cho đủ 13/13 US | ✅ Done | Audit `EmployeeManagementService` & `AttendanceReportService`, chạy đạt 14/14 bộ test tự động trên Windows (`EmployeeManagementServiceTest` 20/20, `AttendanceReportServiceTest` 19/19, `AttendanceAndAccessTest` 28/28), mở PR #8 (đã merge vào `main`); bổ sung lý thuyết SQLite 10 bảng, US05–US09 (KEK–DEK AES-GCM, RSA-2048 challenge-response, CSV UTF-8 BOM & formula-injection) và bộ 8 câu hỏi vấn đáp vào `docs/code_walkthrough.md`. | 20m |
 | Antigravity | Sửa lỗi đệ quy vô hạn (`StackOverflowError`) khi làm mới `EmployeeManagementPanel` | ✅ Done | Bỏ gọi `onEmployeesChanged.run()` bên trong callback `onGatewayActivity` của `EmployeePhotoWidget` ở `EmployeeManagementPanel` và thêm cờ chống tái nhập `refreshing` trong `refreshData()`; biên dịch và chạy lại test `EmployeeManagementServiceTest` (20/20) & `CardPhotoServiceTest` (9/9) pass. | 5m |
+| Antigravity | Sửa lỗi vỡ layout `LoginPanel` và lệch tương phản Dark GTK / HiDPI trên Linux | ✅ Done | Bỏ kích thước cố định `440x290` ở `LoginPanel` để khung tự co giãn theo nội dung, đặt màu chữ rõ cho nhãn form và co giãn cỡ chữ tiêu đề; trong `MainApp` bổ sung `configureLinuxDisplayDefaults()` (`uiScale=2` trên Linux Wayland, LCD anti-aliasing) và chuyển sang `Nimbus` + font `Noto Sans` khi hệ thống dùng `GTKLookAndFeel` (không ảnh hưởng Windows), đồng thời đặt `foreground` rõ cho `EmployeePhotoWidget` và `StatisticsPanel`; kiểm tra biên dịch, scale/layout và test đạt. | 15m |
 
 **Tổng kết ngày:** Hoàn tất hợp nhất đủ 13/13 US trên `main` (14/14 bộ test pass 100%) và chuẩn bị trọn bộ tài liệu lý thuyết + câu hỏi vấn đáp cho buổi báo cáo tiến độ 05/12.
+
+---
+
+## [2026-12-05]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Bổ sung APDU đổi PIN (`0x22`) & mở khóa PIN (`0x24`) vào `EmployeeCardApplet` và tái sinh `smartcard.cap` | ✅ Done | Thêm `INS_CHANGE_PIN` (`0x22`) và `INS_UNBLOCK_PIN` (`0x24`) vào `EmployeeCardApplet.java` (kiểm tra P1/P2, trạng thái thẻ, độ dài PIN 4–8 byte, xóa bộ đệm APDU sau xử lý); biên dịch lại với JDK `-source 10 -target 10` và tái sinh `deliverables/EmployeeSmartCard/com/nhom11/smartcard/javacard/smartcard.{cap,jca,exp}` (JCDK Converter v26.0, 0 lỗi); kiểm thử trực tiếp 10 kịch bản APDU trên `jcsl` cô lập cùng `AttendanceAndAccessTest` (28/28 pass) và `CardPinServiceTest` (22/22 pass). | 15m |
+| Antigravity | Sửa lỗi `deployMultiCards` gỡ/cài lại gói CAP âm thầm thất bại khi trên `jcsl` còn nhiều instance | ✅ Done | Trong `ApduSimulatorCardGateway.deployMultiCards`, dùng `unload(PACKAGE_AID_STR, true)` để gỡ sạch gói và các instance liên quan (kèm fallback gỡ từng AID một) và kiểm tra chặt `SW=0x9000` từ `AMSession.run(...)` thay vì bỏ qua danh sách `ResponseAPDU`; tái kiểm thử kịch bản 6 AID cũ → `deployMultiCards` → `0x22`/`0x24` trên `jcsl` cô lập và chạy test Host đều đạt. | 10m |
+| Antigravity | Lưu và đọc hồ sơ nhân viên mã hóa AES-GCM trực tiếp trên chip `jcsl` (`INS 0x64`/`0x66`) | ✅ Done | Thêm `INS_WRITE_ENC_PROFILE` (`0x64`) & `INS_READ_ENC_PROFILE` (`0x66`) kèm buffer `250B` có cổng PIN vào `EmployeeCardApplet.java` và tái sinh `smartcard.cap` (0 lỗi); bổ sung `writeEncryptedProfile`/`readEncryptedProfile` trong `ApduSimulatorCardGateway`, nối `CardCryptoService` (`verifyCardSecurity` đọc từ chip `jcsl`, `syncCardProfileWithEmployee` ghi chip trước → SQLite sau, `pushProfileToChipIfConnected`) và tự đẩy hồ sơ khi bấm `Cài 5 thẻ lên jcsl` trong `MainApp`; kiểm thử 7 kịch bản end-to-end trên `jcsl` (`129 bytes`) cùng 5 bộ test Host đều đạt. | 20m |
+
+**Tổng kết ngày:** Hoàn thiện xử lý đổi PIN (`0x22`), mở khóa PIN (`0x24`) và lưu/đọc hồ sơ nhân viên mã hóa AES (`0x64`/`0x66`) thật trên chip `jcsl`, đồng bộ file CAP mới.
 
 ---
 

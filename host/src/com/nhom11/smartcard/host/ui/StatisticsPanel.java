@@ -205,6 +205,7 @@ public class StatisticsPanel extends JPanel {
         JLabel label = new JLabel("", SwingConstants.CENTER);
         label.setOpaque(true);
         label.setBackground(UiTheme.COLOR_NEUTRAL_BG);
+        label.setForeground(UiTheme.COLOR_NEUTRAL_FG);
         label.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(new java.awt.Color(203, 213, 225)),
                 BorderFactory.createEmptyBorder(8, 8, 8, 8)));

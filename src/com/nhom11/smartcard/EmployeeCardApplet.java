@@ -22,12 +22,16 @@ public class EmployeeCardApplet extends Applet {
     private static final byte INS_PHOTO_INFO = (byte) 0x14;
 
     private static final byte INS_VERIFY_PIN = (byte) 0x20;
+    private static final byte INS_CHANGE_PIN = (byte) 0x22;
+    private static final byte INS_UNBLOCK_PIN = (byte) 0x24;
     private static final byte INS_SET_CARD_STATUS = (byte) 0x30;
     private static final byte INS_SET_AREA_MASK = (byte) 0x32;
     private static final byte INS_GET_CARD_STATUS = (byte) 0x34;
     private static final byte INS_ATTENDANCE_PUNCH = (byte) 0x40;
     private static final byte INS_GET_LAST_ATTENDANCE = (byte) 0x42;
     private static final byte INS_CHECK_AREA_ACCESS = (byte) 0x50;
+    private static final byte INS_WRITE_ENC_PROFILE = (byte) 0x64;
+    private static final byte INS_READ_ENC_PROFILE = (byte) 0x66;
 
     private static final byte STATUS_ACTIVE = (byte) 0x00;
     private static final byte STATUS_LOCKED = (byte) 0x01;
@@ -50,6 +54,7 @@ public class EmployeeCardApplet extends Applet {
     private static final short SW_CARD_LOCKED_OR_REVOKED = (short) 0x6983;
 
     private static final byte PIN_TRY_LIMIT = (byte) 3;
+    private static final byte MIN_PIN_SIZE = (byte) 4;
     private static final byte MAX_PIN_SIZE = (byte) 8;
     private static final short AREA_MASK_SIZE = (short) 4;
     private static final short MAX_AREA_ID = (short) 32;
@@ -59,6 +64,7 @@ public class EmployeeCardApplet extends Applet {
     private static final short TIMESTAMP_SIZE = (short) 4;
     private static final short PHOTO_MAX_SIZE = (short) 16384;
     private static final short PHOTO_MAX_READ = (short) 128;
+    private static final short ENC_PROFILE_MAX_SIZE = (short) 250;
 
     // Development fallback PIN used only when install parameters omit app data.
     private static final byte[] DEFAULT_DEV_PIN = {
@@ -69,6 +75,9 @@ public class EmployeeCardApplet extends Applet {
     private final byte[] areaPermissionMask;
     private final byte[] attendanceBuffer;
     private final byte[] photoBuffer;
+    private final byte[] encProfileBuffer;
+
+    private short encProfileLength;
 
     private short photoExpected;
     private short photoWritten;
@@ -111,6 +120,8 @@ public class EmployeeCardApplet extends Applet {
         areaPermissionMask = new byte[AREA_MASK_SIZE];
         attendanceBuffer = new byte[(short) (MAX_ATTENDANCE_ENTRIES * RECORD_SIZE)];
         photoBuffer = new byte[PHOTO_MAX_SIZE];
+        encProfileBuffer = new byte[ENC_PROFILE_MAX_SIZE];
+        encProfileLength = (short) 0;
 
         cardStatus = STATUS_ACTIVE;
         currentShiftState = SHIFT_CLOSED;
@@ -194,6 +205,12 @@ public class EmployeeCardApplet extends Applet {
             case INS_VERIFY_PIN:
                 handleVerifyPin(apdu, buf);
                 break;
+            case INS_CHANGE_PIN:
+                handleChangePin(apdu, buf);
+                break;
+            case INS_UNBLOCK_PIN:
+                handleUnblockPin(apdu, buf);
+                break;
             case INS_SET_CARD_STATUS:
                 handleSetCardStatus(apdu, buf);
                 break;
@@ -211,6 +228,12 @@ public class EmployeeCardApplet extends Applet {
                 break;
             case INS_CHECK_AREA_ACCESS:
                 handleCheckAreaAccess(apdu, buf);
+                break;
+            case INS_WRITE_ENC_PROFILE:
+                handleWriteEncProfile(apdu, buf);
+                break;
+            case INS_READ_ENC_PROFILE:
+                handleReadEncProfile(apdu, buf);
                 break;
             default:
                 ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
@@ -246,6 +269,91 @@ public class EmployeeCardApplet extends Applet {
             }
             ISOException.throwIt((short) ((short) 0x63C0 | remaining));
         }
+    }
+
+    /**
+     * Changes the cardholder PIN after verifying the current PIN.
+     *
+     * @param apdu
+     *            current APDU
+     * @param buf
+     *            APDU buffer
+     */
+    private void handleChangePin(APDU apdu, byte[] buf) {
+        if (buf[ISO7816.OFFSET_P1] != (byte) 0x00 || buf[ISO7816.OFFSET_P2] != (byte) 0x00) {
+            ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        }
+        if (cardStatus != STATUS_ACTIVE || pin.getTriesRemaining() == (byte) 0) {
+            ISOException.throwIt(SW_CARD_LOCKED_OR_REVOKED);
+        }
+
+        short lc = apdu.setIncomingAndReceive();
+        if (lc < (short) 2) {
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        short oldLen = (short) (buf[ISO7816.OFFSET_CDATA] & (short) 0x00FF);
+        if (oldLen < (short) 1 || oldLen > (short) (MAX_PIN_SIZE & (short) 0x00FF)
+                || (short) (1 + oldLen) >= lc) {
+            Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        short newLenOffset = (short) (ISO7816.OFFSET_CDATA + 1 + oldLen);
+        short newLen = (short) (buf[newLenOffset] & (short) 0x00FF);
+        if (newLen < (short) (MIN_PIN_SIZE & (short) 0x00FF)
+                || newLen > (short) (MAX_PIN_SIZE & (short) 0x00FF)
+                || (short) (2 + oldLen + newLen) != lc) {
+            Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        boolean matched = pin.check(buf, (short) (ISO7816.OFFSET_CDATA + 1), (byte) oldLen);
+        if (!matched) {
+            Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+            short remaining = (short) (pin.getTriesRemaining() & (short) 0x000F);
+            if (remaining == (short) 0) {
+                ISOException.throwIt(SW_CARD_LOCKED_OR_REVOKED);
+            }
+            ISOException.throwIt((short) ((short) 0x63C0 | remaining));
+        }
+
+        pin.update(buf, (short) (newLenOffset + 1), (byte) newLen);
+        Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+    }
+
+    /**
+     * Unblocks and resets the cardholder PIN when the card is not revoked.
+     *
+     * @param apdu
+     *            current APDU
+     * @param buf
+     *            APDU buffer
+     */
+    private void handleUnblockPin(APDU apdu, byte[] buf) {
+        if (buf[ISO7816.OFFSET_P1] != (byte) 0x00 || buf[ISO7816.OFFSET_P2] != (byte) 0x00) {
+            ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        }
+        if (cardStatus == STATUS_REVOKED) {
+            ISOException.throwIt(SW_CARD_LOCKED_OR_REVOKED);
+        }
+
+        short lc = apdu.setIncomingAndReceive();
+        if (lc < (short) 2) {
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        short newLen = (short) (buf[ISO7816.OFFSET_CDATA] & (short) 0x00FF);
+        if (newLen < (short) (MIN_PIN_SIZE & (short) 0x00FF)
+                || newLen > (short) (MAX_PIN_SIZE & (short) 0x00FF)
+                || (short) (1 + newLen) != lc) {
+            Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        pin.resetAndUnblock();
+        pin.update(buf, (short) (ISO7816.OFFSET_CDATA + 1), (byte) newLen);
+        Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
     }
 
     /**
@@ -440,6 +548,80 @@ public class EmployeeCardApplet extends Applet {
         buf[0] = allowed ? DECISION_ALLOW : DECISION_DENY;
         buf[1] = allowed ? REASON_OK : REASON_NO_PERMISSION;
         apdu.setOutgoingAndSend((short) 0, (short) 2);
+    }
+
+    /**
+     * Stores an AES-GCM encrypted employee profile blob (IV + ciphertext + tag) on-chip (PIN-gated).
+     *
+     * @param apdu
+     *            current APDU
+     * @param buf
+     *            APDU buffer
+     */
+    private void handleWriteEncProfile(APDU apdu, byte[] buf) {
+        if (buf[ISO7816.OFFSET_P1] != (byte) 0x00 || buf[ISO7816.OFFSET_P2] != (byte) 0x00) {
+            ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        }
+        if (cardStatus != STATUS_ACTIVE) {
+            ISOException.throwIt(SW_CARD_LOCKED_OR_REVOKED);
+        }
+        if (!pin.isValidated()) {
+            ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+        }
+
+        short received = apdu.setIncomingAndReceive();
+        short incoming = apdu.getIncomingLength();
+        if (incoming <= (short) 0 || incoming > ENC_PROFILE_MAX_SIZE) {
+            ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+        }
+
+        JCSystem.beginTransaction();
+        encProfileLength = (short) 0;
+        JCSystem.commitTransaction();
+
+        short total = (short) 0;
+        short dataOffset = apdu.getOffsetCdata();
+        while (total < incoming) {
+            if (received <= (short) 0 || received > (short) (incoming - total)) {
+                ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+            }
+            Util.arrayCopyNonAtomic(apdu.getBuffer(), dataOffset, encProfileBuffer, total, received);
+            total = (short) (total + received);
+            if (total < incoming) {
+                received = apdu.receiveBytes(dataOffset);
+            }
+        }
+
+        JCSystem.beginTransaction();
+        encProfileLength = incoming;
+        JCSystem.commitTransaction();
+    }
+
+    /**
+     * Reads the stored AES-GCM encrypted employee profile blob from the card (PIN-gated).
+     *
+     * @param apdu
+     *            current APDU
+     * @param buf
+     *            APDU buffer
+     */
+    private void handleReadEncProfile(APDU apdu, byte[] buf) {
+        if (buf[ISO7816.OFFSET_P1] != (byte) 0x00 || buf[ISO7816.OFFSET_P2] != (byte) 0x00) {
+            ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+        }
+        if (cardStatus != STATUS_ACTIVE) {
+            ISOException.throwIt(SW_CARD_LOCKED_OR_REVOKED);
+        }
+        if (!pin.isValidated()) {
+            ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+        }
+        if (encProfileLength <= (short) 0) {
+            ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+        }
+
+        apdu.setOutgoing();
+        apdu.setOutgoingLength(encProfileLength);
+        apdu.sendBytesLong(encProfileBuffer, (short) 0, encProfileLength);
     }
 
     /** PIN-gated 16 KiB photo storage; transport and payload are unencrypted (US09 adds AES). */

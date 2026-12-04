@@ -51,6 +51,7 @@ public final class EmployeePhotoWidget extends JPanel {
         previewLabel.setPreferredSize(new Dimension(PREVIEW_W + 8, PREVIEW_H + 8));
         previewLabel.setOpaque(true);
         previewLabel.setBackground(new Color(245, 247, 250));
+        previewLabel.setForeground(UiTheme.COLOR_NEUTRAL_FG);
         previewLabel.setBorder(BorderFactory.createLineBorder(new Color(200, 208, 218)));
         add(previewLabel, BorderLayout.WEST);
 

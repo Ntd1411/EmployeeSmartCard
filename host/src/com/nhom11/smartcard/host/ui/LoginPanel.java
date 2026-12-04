@@ -3,7 +3,6 @@ package com.nhom11.smartcard.host.ui;
 import com.nhom11.smartcard.host.service.AccountService;
 import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -27,8 +26,8 @@ public final class LoginPanel extends JPanel {
 
     private final JLabel headingLabel = new JLabel("", SwingConstants.CENTER);
     private final JLabel subtitleLabel = new JLabel("", SwingConstants.CENTER);
-    private final JTextField usernameField = new JTextField(22);
-    private final JPasswordField passwordField = new JPasswordField(22);
+    private final JTextField usernameField = new JTextField(24);
+    private final JPasswordField passwordField = new JPasswordField(24);
     private final JButton submitButton = new JButton();
     private final JLabel statusLabel = new JLabel(" ", SwingConstants.CENTER);
 
@@ -43,12 +42,12 @@ public final class LoginPanel extends JPanel {
         card.setBackground(Color.WHITE);
         card.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(new Color(205, 213, 224), 1),
-                BorderFactory.createEmptyBorder(26, 30, 24, 30)));
-        card.setPreferredSize(new Dimension(440, 290));
+                BorderFactory.createEmptyBorder(26, 32, 24, 32)));
 
         JPanel header = new JPanel(new BorderLayout(0, 6));
         header.setOpaque(false);
-        headingLabel.setFont(headingLabel.getFont().deriveFont(Font.BOLD, 18f));
+        Font baseFont = headingLabel.getFont();
+        headingLabel.setFont(baseFont.deriveFont(Font.BOLD, Math.max(18f, baseFont.getSize2D() * 1.3f)));
         headingLabel.setForeground(new Color(30, 41, 59));
         subtitleLabel.setForeground(new Color(71, 85, 105));
         header.add(headingLabel, BorderLayout.NORTH);
@@ -60,9 +59,15 @@ public final class LoginPanel extends JPanel {
         gbc.insets = new Insets(6, 4, 6, 4);
         gbc.anchor = GridBagConstraints.WEST;
 
+        Color labelFg = new Color(30, 41, 59);
+        JLabel userLabel = new JLabel("Tài khoản:");
+        userLabel.setForeground(labelFg);
+        JLabel passLabel = new JLabel("Mật khẩu:");
+        passLabel.setForeground(labelFg);
+
         gbc.gridx = 0;
         gbc.gridy = 0;
-        form.add(new JLabel("Tài khoản:"), gbc);
+        form.add(userLabel, gbc);
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
@@ -72,7 +77,7 @@ public final class LoginPanel extends JPanel {
         gbc.gridy = 1;
         gbc.fill = GridBagConstraints.NONE;
         gbc.weightx = 0.0;
-        form.add(new JLabel("Mật khẩu:"), gbc);
+        form.add(passLabel, gbc);
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
@@ -119,6 +124,8 @@ public final class LoginPanel extends JPanel {
                 ? "Chưa có tài khoản nào trên máy. Hãy tạo quản trị viên trước."
                 : "Nhập tài khoản và mật khẩu để vào hệ thống.");
         usernameField.requestFocusInWindow();
+        revalidate();
+        repaint();
     }
 
     private void submit() {
@@ -141,6 +148,8 @@ public final class LoginPanel extends JPanel {
         } finally {
             Arrays.fill(pass, '\0');
             passwordField.setText("");
+            revalidate();
+            repaint();
         }
     }
 }
