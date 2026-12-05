@@ -1,20 +1,49 @@
 package com.nhom11.smartcard.host.ui;
 
+import java.awt.AlphaComposite;
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.Cursor;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
+import java.awt.Insets;
+import java.awt.LayoutManager;
+import java.awt.RenderingHints;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Locale;
 import javax.swing.BorderFactory;
+import javax.swing.Icon;
+import javax.swing.JButton;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.UIManager;
+import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
 
 /**
- * Shared formatting and visual helpers across all Swing panels.
+ * Shared formatting, Enterprise Navy & Slate palette, and visual helpers across all Swing panels.
  */
 final class UiTheme {
 
@@ -27,8 +56,77 @@ final class UiTheme {
     static final Color COLOR_DENY_FG = new Color(165, 28, 28);
     static final Color COLOR_NEUTRAL_BG = new Color(240, 244, 248);
     static final Color COLOR_NEUTRAL_FG = new Color(45, 55, 72);
+    static final Color COLOR_WARN_BG = new Color(254, 243, 199);
+    static final Color COLOR_WARN_FG = new Color(146, 64, 14);
+    static final Color COLOR_INFO_BG = new Color(219, 234, 254);
+    static final Color COLOR_INFO_FG = new Color(29, 78, 216);
+
+    static final Color SIDEBAR_BG = new Color(15, 23, 42);
+    static final Color SIDEBAR_HOVER = new Color(30, 41, 59);
+    static final Color SIDEBAR_ACTIVE = new Color(30, 58, 138);
+    static final Color SIDEBAR_ACCENT = new Color(59, 130, 246);
+    static final Color SIDEBAR_TEXT = new Color(203, 213, 225);
+
+    static final Color APP_BG = new Color(241, 245, 249);
+    static final Color CARD_BG = Color.WHITE;
+    static final Color CARD_BORDER = new Color(226, 232, 240);
+    static final Color TEXT_PRIMARY = new Color(15, 23, 42);
+    static final Color TEXT_SECONDARY = new Color(100, 116, 139);
+
+    static final Color PRIMARY = new Color(37, 99, 235);
+    static final Color SUCCESS = new Color(22, 163, 74);
+    static final Color WARNING = new Color(217, 119, 6);
+    static final Color DANGER = new Color(220, 38, 38);
+
+    private static final Color ZEBRA_ROW = new Color(248, 250, 252);
+    private static final Color TABLE_SELECT_BG = new Color(239, 246, 255);
+    private static final Color TABLE_HEADER_BG = new Color(248, 250, 252);
+    private static final Color TABLE_HEADER_FG = new Color(51, 65, 85);
 
     private UiTheme() {
+    }
+
+    static void installModernDefaults() {
+        UIManager.put("Button.arc", 10);
+        UIManager.put("Component.arc", 10);
+        UIManager.put("TextComponent.arc", 10);
+        UIManager.put("CheckBox.arc", 5);
+        UIManager.put("TabbedPane.showTabSeparators", true);
+        UIManager.put("TabbedPane.tabArc", 8);
+        UIManager.put("TabbedPane.tabHeight", 36);
+        UIManager.put("TabbedPane.tabSelectionArc", 8);
+        UIManager.put("TabbedPane.selectedBackground", CARD_BG);
+        UIManager.put("TabbedPane.selectedForeground", PRIMARY);
+        UIManager.put("TabbedPane.underlineColor", PRIMARY);
+        UIManager.put("TabbedPane.focusColor", new Color(239, 246, 255));
+        UIManager.put("SplitPane.dividerSize", 6);
+        UIManager.put("Table.showHorizontalLines", true);
+        UIManager.put("Table.showVerticalLines", false);
+        UIManager.put("Table.intercellSpacing", new Dimension(0, 1));
+        UIManager.put("TableHeader.separatorColor", CARD_BORDER);
+        UIManager.put("TableHeader.bottomSeparatorColor", CARD_BORDER);
+        UIManager.put("ScrollBar.thumbArc", 999);
+        UIManager.put("ScrollBar.width", 10);
+        UIManager.put("Panel.background", APP_BG);
+
+        Font baseFont = resolveCrispFont(13);
+        UIManager.put("defaultFont", baseFont);
+    }
+
+    static Font resolveCrispFont(int size) {
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        String[] preferred = os.contains("win")
+                ? new String[] { "Segoe UI", "Tahoma", "SansSerif" }
+                : new String[] { "Noto Sans", "Inter", "DejaVu Sans", "SansSerif" };
+        String[] available = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        for (String target : preferred) {
+            for (String f : available) {
+                if (target.equalsIgnoreCase(f)) {
+                    return new Font(f, Font.PLAIN, size);
+                }
+            }
+        }
+        return new Font(Font.SANS_SERIF, Font.PLAIN, size);
     }
 
     static LocalDate parseDate(String text) {
@@ -62,11 +160,257 @@ final class UiTheme {
         };
     }
 
+    static void stylePrimaryButton(JButton btn) {
+        applyButtonStyle(btn,
+                "background: #2563EB; foreground: #FFFFFF; hoverBackground: #1D4ED8; pressedBackground: #1E40AF; borderWidth: 0; font: bold; margin: 6,14,6,14",
+                PRIMARY, Color.WHITE);
+    }
+
+    static void styleSuccessButton(JButton btn) {
+        applyButtonStyle(btn,
+                "background: #16A34A; foreground: #FFFFFF; hoverBackground: #15803D; pressedBackground: #166534; borderWidth: 0; font: bold; margin: 6,14,6,14",
+                SUCCESS, Color.WHITE);
+    }
+
+    static void styleDangerButton(JButton btn) {
+        applyButtonStyle(btn,
+                "background: #DC2626; foreground: #FFFFFF; hoverBackground: #B91C1C; pressedBackground: #991B1B; borderWidth: 0; font: bold; margin: 6,14,6,14",
+                DANGER, Color.WHITE);
+    }
+
+    static void styleWarningButton(JButton btn) {
+        applyButtonStyle(btn,
+                "background: #D97706; foreground: #FFFFFF; hoverBackground: #B45309; pressedBackground: #92400E; borderWidth: 0; font: bold; margin: 6,14,6,14",
+                WARNING, Color.WHITE);
+    }
+
+    static void styleSecondaryButton(JButton btn) {
+        applyButtonStyle(btn,
+                "background: #FFFFFF; foreground: #0F172A; borderColor: #CBD5E1; hoverBackground: #F1F5F9; pressedBackground: #E2E8F0; margin: 6,12,6,12",
+                CARD_BG, TEXT_PRIMARY);
+    }
+
+    private static void applyButtonStyle(JButton btn, String flatStyle, Color bg, Color fg) {
+        btn.putClientProperty("FlatLaf.style", flatStyle);
+        btn.setBackground(bg);
+        btn.setForeground(fg);
+        btn.setFocusPainted(false);
+        btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+    }
+
+    static JPanel createCardPanel(LayoutManager layout) {
+        JPanel card = new JPanel(layout) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(CARD_BG);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+                g2.setColor(CARD_BORDER);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 14, 14);
+                g2.dispose();
+            }
+        };
+        card.setOpaque(false);
+        card.setBorder(BorderFactory.createEmptyBorder(14, 16, 14, 16));
+        return card;
+    }
+
+    static JPanel createSectionHeader(String title, String subtitle) {
+        JPanel header = new JPanel(new BorderLayout(0, 2));
+        header.setOpaque(false);
+        JLabel titleLbl = new JLabel(title);
+        titleLbl.setFont(titleLbl.getFont().deriveFont(Font.BOLD, 15f));
+        titleLbl.setForeground(TEXT_PRIMARY);
+        header.add(titleLbl, BorderLayout.NORTH);
+        if (subtitle != null && !subtitle.isBlank()) {
+            JLabel subLbl = new JLabel(subtitle);
+            subLbl.setFont(subLbl.getFont().deriveFont(Font.PLAIN, 12f));
+            subLbl.setForeground(TEXT_SECONDARY);
+            header.add(subLbl, BorderLayout.SOUTH);
+        }
+        header.setBorder(BorderFactory.createEmptyBorder(0, 0, 8, 0));
+        return header;
+    }
+
+    static JPanel createCardPreviewHeader(String title, SmartCardVisualPanel cardVisual) {
+        JLabel titleLbl = new JLabel(title);
+        titleLbl.setFont(titleLbl.getFont().deriveFont(Font.BOLD, 15f));
+        titleLbl.setForeground(TEXT_PRIMARY);
+        return createCardPreviewHeader(titleLbl, cardVisual);
+    }
+
+    static JPanel createCardPreviewHeader(JLabel titleLabel, SmartCardVisualPanel cardVisual) {
+        JPanel header = new JPanel(new BorderLayout(8, 0));
+        header.setOpaque(false);
+        header.setBorder(BorderFactory.createEmptyBorder(0, 0, 6, 0));
+        header.add(titleLabel, BorderLayout.WEST);
+
+        JButton flipBtn = new JButton("Xem mặt sau", createFlipIcon(PRIMARY));
+        styleSecondaryButton(flipBtn);
+        flipBtn.setIconTextGap(6);
+        flipBtn.putClientProperty("FlatLaf.style",
+                "background: #FFFFFF; foreground: #2563EB; borderColor: #BFDBFE; hoverBackground: #EFF6FF; margin: 5,12,5,12; font: bold -1");
+        flipBtn.addActionListener(e -> cardVisual.toggleSide());
+        cardVisual.setOnFlipChanged(() -> flipBtn.setText(
+                cardVisual.isShowingBack() ? "Xem mặt trước" : "Xem mặt sau"));
+
+        header.add(flipBtn, BorderLayout.EAST);
+        return header;
+    }
+
+    static Icon createFlipIcon(Color color) {
+        return new Icon() {
+            @Override
+            public int getIconWidth() {
+                return 12;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return 12;
+            }
+
+            @Override
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(color);
+                g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.drawArc(x + 1, y + 1, 9, 9, 30, 265);
+                g2.drawLine(x + 9, y + 1, x + 10, y + 4);
+                g2.drawLine(x + 10, y + 4, x + 7, y + 4);
+                g2.dispose();
+            }
+        };
+    }
+
+    static JPanel createKpiCard(String title, JLabel valueLabel, String subtitle, Color accentColor) {
+        final float[] hover = { 0f };
+        final boolean[] hovering = { false };
+        JPanel card = new JPanel(new BorderLayout(10, 4)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int w = getWidth();
+                int h = getHeight();
+                float p = hover[0];
+
+                if (p > 0.01f) {
+                    g2.setColor(new Color(15, 23, 42, Math.round(18f * p)));
+                    g2.fillRoundRect(1, 3, w - 2, h - 3, 14, 14);
+                }
+
+                g2.setColor(CARD_BG);
+                g2.fillRoundRect(0, 0, w - 1, h - 1, 14, 14);
+
+                Color borderColor = blendColor(CARD_BORDER,
+                        new Color(accentColor.getRed(), accentColor.getGreen(), accentColor.getBlue()), p * 0.55f);
+                g2.setColor(borderColor);
+                g2.setStroke(new BasicStroke(1f + 0.4f * p));
+                g2.drawRoundRect(0, 0, w - 1, h - 1, 14, 14);
+
+                int barW = p > 0.4f ? 5 : 4;
+                g2.setColor(accentColor);
+                g2.fillRoundRect(0, 10, barW, Math.max(12, h - 20), 4, 4);
+                g2.dispose();
+            }
+        };
+        card.setOpaque(false);
+        card.setBorder(BorderFactory.createEmptyBorder(12, 16, 12, 14));
+
+        Timer hoverTimer = new Timer(16, null);
+        hoverTimer.setRepeats(true);
+        hoverTimer.addActionListener(e -> {
+            if (!card.isShowing()) {
+                hover[0] = hovering[0] ? 1f : 0f;
+                hoverTimer.stop();
+                return;
+            }
+            float target = hovering[0] ? 1f : 0f;
+            float diff = target - hover[0];
+            if (Math.abs(diff) <= 0.05f) {
+                hover[0] = target;
+                hoverTimer.stop();
+            } else {
+                hover[0] += diff * 0.25f;
+            }
+            card.repaint();
+        });
+
+        card.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseEntered(MouseEvent e) {
+                hovering[0] = true;
+                if (card.isShowing() && !hoverTimer.isRunning()) {
+                    hoverTimer.start();
+                }
+            }
+
+            @Override
+            public void mouseExited(MouseEvent e) {
+                hovering[0] = false;
+                if (card.isShowing() && !hoverTimer.isRunning()) {
+                    hoverTimer.start();
+                }
+            }
+        });
+
+        card.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !card.isShowing()) {
+                hoverTimer.stop();
+            }
+        });
+
+        JLabel titleLbl = new JLabel(title);
+        titleLbl.setFont(titleLbl.getFont().deriveFont(Font.BOLD, 12f));
+        titleLbl.setForeground(TEXT_SECONDARY);
+
+        valueLabel.setFont(valueLabel.getFont().deriveFont(Font.BOLD, 24f));
+        valueLabel.setForeground(TEXT_PRIMARY);
+        valueLabel.setHorizontalAlignment(SwingConstants.LEFT);
+
+        card.add(titleLbl, BorderLayout.NORTH);
+        card.add(valueLabel, BorderLayout.CENTER);
+        if (subtitle != null && !subtitle.isBlank()) {
+            JLabel subLbl = new JLabel(subtitle);
+            subLbl.setFont(subLbl.getFont().deriveFont(Font.PLAIN, 11.5f));
+            subLbl.setForeground(TEXT_SECONDARY);
+            card.add(subLbl, BorderLayout.SOUTH);
+        }
+        return card;
+    }
+
+    static Color blendColor(Color a, Color b, float t) {
+        float k = Math.max(0f, Math.min(1f, t));
+        return new Color(
+                Math.round(a.getRed() + (b.getRed() - a.getRed()) * k),
+                Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * k),
+                Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * k));
+    }
+
     static void styleTable(JTable table) {
-        table.setRowHeight(26);
+        table.setRowHeight(34);
         table.setFillsViewportHeight(true);
-        table.getTableHeader().setFont(table.getTableHeader().getFont().deriveFont(Font.BOLD));
-        DefaultTableCellRenderer paddingRenderer = new DefaultTableCellRenderer() {
+        table.setShowHorizontalLines(true);
+        table.setShowVerticalLines(false);
+        table.setGridColor(CARD_BORDER);
+        table.setSelectionBackground(TABLE_SELECT_BG);
+        table.setSelectionForeground(TEXT_PRIMARY);
+        table.setIntercellSpacing(new Dimension(0, 1));
+
+        JTableHeader header = table.getTableHeader();
+        header.setPreferredSize(new Dimension(header.getPreferredSize().width, 36));
+        header.setBackground(TABLE_HEADER_BG);
+        header.setForeground(TABLE_HEADER_FG);
+        header.setFont(header.getFont().deriveFont(Font.BOLD, 12.5f));
+        header.setReorderingAllowed(false);
+
+        DefaultTableCellRenderer badgeAndZebraRenderer = new DefaultTableCellRenderer() {
+            private Color badgeBg;
+            private Color badgeFg;
+
             @Override
             public Component getTableCellRendererComponent(
                     JTable tbl,
@@ -75,42 +419,348 @@ final class UiTheme {
                     boolean hasFocus,
                     int row,
                     int column) {
-                Component comp = super.getTableCellRendererComponent(
+                JLabel label = (JLabel) super.getTableCellRendererComponent(
                         tbl, value, isSelected, hasFocus, row, column);
-                if (comp instanceof JLabel) {
-                    ((JLabel) comp).setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
+                String text = value == null ? "" : value.toString().trim();
+                badgeBg = null;
+                badgeFg = null;
+
+                BadgeTone tone = classifyBadge(text);
+                if (tone == BadgeTone.ALLOW) {
+                    badgeBg = COLOR_ALLOW_BG;
+                    badgeFg = COLOR_ALLOW_FG;
+                } else if (tone == BadgeTone.DENY) {
+                    badgeBg = COLOR_DENY_BG;
+                    badgeFg = COLOR_DENY_FG;
+                } else if (tone == BadgeTone.WARN) {
+                    badgeBg = COLOR_WARN_BG;
+                    badgeFg = COLOR_WARN_FG;
+                } else if (tone == BadgeTone.INFO) {
+                    badgeBg = COLOR_INFO_BG;
+                    badgeFg = COLOR_INFO_FG;
                 }
-                return comp;
+
+                if (isSelected) {
+                    label.setBackground(TABLE_SELECT_BG);
+                } else {
+                    label.setBackground(row % 2 == 0 ? CARD_BG : ZEBRA_ROW);
+                }
+
+                if (badgeBg != null) {
+                    label.setForeground(badgeFg);
+                    label.setFont(label.getFont().deriveFont(Font.BOLD, 11.5f));
+                    label.setHorizontalAlignment(SwingConstants.CENTER);
+                    label.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 6));
+                } else {
+                    label.setForeground(TEXT_PRIMARY);
+                    label.setFont(label.getFont().deriveFont(Font.PLAIN));
+                    label.setHorizontalAlignment(SwingConstants.LEFT);
+                    label.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+                }
+                label.setOpaque(true);
+                return label;
+            }
+
+            @Override
+            protected void paintComponent(Graphics g) {
+                if (badgeBg != null) {
+                    Graphics2D g2 = (Graphics2D) g.create();
+                    g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                    g2.setColor(getBackground());
+                    g2.fillRect(0, 0, getWidth(), getHeight());
+                    int padX = 4;
+                    int padY = 5;
+                    int pillW = Math.max(20, getWidth() - padX * 2);
+                    int pillH = Math.max(16, getHeight() - padY * 2);
+                    g2.setColor(badgeBg);
+                    g2.fillRoundRect(padX, padY, pillW, pillH, 12, 12);
+                    g2.dispose();
+                    setOpaque(false);
+                    super.paintComponent(g);
+                    setOpaque(true);
+                } else {
+                    super.paintComponent(g);
+                }
             }
         };
-        table.setDefaultRenderer(Object.class, paddingRenderer);
+        table.setDefaultRenderer(Object.class, badgeAndZebraRenderer);
+    }
+
+    private enum BadgeTone {
+        NONE, ALLOW, DENY, WARN, INFO
+    }
+
+    private static BadgeTone classifyBadge(String text) {
+        if (text.isEmpty() || text.length() > 48) {
+            return BadgeTone.NONE;
+        }
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (lower.equals("active") || lower.equals("allow") || lower.equals("check_in")
+                || lower.equals("ok") || lower.equals("success") || lower.equals("complete")
+                || lower.equals("hợp lệ") || lower.equals("đang hoạt động")
+                || lower.equals("đủ ca") || lower.equals("đã xác thực")
+                || lower.equals("cho phép") || lower.equals("thành công")
+                || lower.equals("đang làm việc")
+                || lower.startsWith("đã xác thực") || lower.startsWith("đủ ca")
+                || lower.startsWith("hợp lệ") || lower.startsWith("cho phép")
+                || lower.startsWith("đang làm việc")) {
+            return BadgeTone.ALLOW;
+        }
+        if (lower.equals("revoked") || lower.equals("deny") || lower.equals("fail")
+                || lower.equals("đã thu hồi") || lower.equals("thất bại")
+                || lower.equals("từ chối") || lower.equals("không hợp lệ")
+                || lower.equals("ngừng hoạt động") || lower.equals("ngừng làm việc")
+                || lower.equals("khóa pin")
+                || lower.startsWith("khóa pin") || lower.startsWith("bị khóa")
+                || lower.startsWith("từ chối") || lower.startsWith("không hợp lệ")
+                || lower.contains("thu hồi")) {
+            return BadgeTone.DENY;
+        }
+        if (lower.equals("locked") || lower.equals("check_out")
+                || lower.equals("thiếu cặp") || lower.equals("tạm khóa")
+                || lower.equals("chưa xác thực") || lower.equals("cảnh báo")
+                || lower.equals("chưa kiểm tra")
+                || lower.startsWith("thiếu ") || lower.startsWith("chưa xác thực")
+                || lower.startsWith("tạm khóa") || lower.contains("missing_")
+                || lower.contains("orphan")) {
+            return BadgeTone.WARN;
+        }
+        if (lower.equals("admin") || lower.equals("user")
+                || lower.startsWith("area-") || lower.startsWith("zone-")) {
+            return BadgeTone.INFO;
+        }
+        return BadgeTone.NONE;
     }
 
     static void setBanner(JLabel banner, boolean ok, String text) {
-        banner.setOpaque(true);
+        if (!(banner.getUI() instanceof RoundedBannerUI)) {
+            banner.setUI(new RoundedBannerUI());
+        }
+        banner.setOpaque(false);
         banner.setText(text);
         if (ok) {
-            banner.setBackground(COLOR_ALLOW_BG);
+            banner.putClientProperty("bannerBg", COLOR_ALLOW_BG);
+            banner.putClientProperty("bannerBorder", new Color(134, 239, 172));
+            banner.putClientProperty("bannerAccent", SUCCESS);
             banner.setForeground(COLOR_ALLOW_FG);
-            banner.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(COLOR_ALLOW_FG),
-                    BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+            banner.setIcon(new BannerStatusIcon(BannerStatusIcon.Kind.OK, SUCCESS));
         } else {
-            banner.setBackground(COLOR_DENY_BG);
+            banner.putClientProperty("bannerBg", COLOR_DENY_BG);
+            banner.putClientProperty("bannerBorder", new Color(252, 165, 165));
+            banner.putClientProperty("bannerAccent", DANGER);
             banner.setForeground(COLOR_DENY_FG);
-            banner.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createLineBorder(COLOR_DENY_FG),
-                    BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+            banner.setIcon(new BannerStatusIcon(BannerStatusIcon.Kind.FAIL, DANGER));
         }
+        banner.setIconTextGap(10);
+        banner.setBorder(BorderFactory.createEmptyBorder(9, 14, 9, 14));
+        banner.repaint();
     }
 
     static void setNeutralBanner(JLabel banner, String text) {
-        banner.setOpaque(true);
+        if (!(banner.getUI() instanceof RoundedBannerUI)) {
+            banner.setUI(new RoundedBannerUI());
+        }
+        banner.setOpaque(false);
         banner.setText(text);
-        banner.setBackground(COLOR_NEUTRAL_BG);
+        banner.putClientProperty("bannerBg", COLOR_NEUTRAL_BG);
+        banner.putClientProperty("bannerBorder", CARD_BORDER);
+        banner.putClientProperty("bannerAccent", PRIMARY);
         banner.setForeground(COLOR_NEUTRAL_FG);
-        banner.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new Color(203, 213, 225)),
-                BorderFactory.createEmptyBorder(8, 12, 8, 12)));
+        banner.setIcon(new BannerStatusIcon(BannerStatusIcon.Kind.INFO, PRIMARY));
+        banner.setIconTextGap(10);
+        banner.setBorder(BorderFactory.createEmptyBorder(9, 14, 9, 14));
+        banner.repaint();
+    }
+
+    private static final class RoundedBannerUI extends BasicLabelUI {
+        @Override
+        public void paint(Graphics g, JComponent c) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int w = c.getWidth();
+            int h = c.getHeight();
+            Color bg = (Color) c.getClientProperty("bannerBg");
+            Color border = (Color) c.getClientProperty("bannerBorder");
+            Color accent = (Color) c.getClientProperty("bannerAccent");
+            if (bg == null) bg = COLOR_NEUTRAL_BG;
+            if (border == null) border = CARD_BORDER;
+            if (accent == null) accent = PRIMARY;
+
+            g2.setColor(bg);
+            g2.fillRoundRect(0, 0, w - 1, h - 1, 12, 12);
+
+            g2.setColor(accent);
+            g2.fillRoundRect(0, 4, 4, Math.max(8, h - 8), 4, 4);
+
+            g2.setColor(border);
+            g2.drawRoundRect(0, 0, w - 1, h - 1, 12, 12);
+            g2.dispose();
+            super.paint(g, c);
+        }
+    }
+
+    private static final class BannerStatusIcon implements Icon {
+        enum Kind { OK, FAIL, INFO }
+
+        private final Kind kind;
+        private final Color color;
+
+        BannerStatusIcon(Kind kind, Color color) {
+            this.kind = kind;
+            this.color = color;
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 16;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 16;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(color);
+            g2.fillOval(x, y, 16, 16);
+            g2.setColor(Color.WHITE);
+            g2.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            if (kind == Kind.OK) {
+                g2.drawLine(x + 4, y + 8, x + 7, y + 11);
+                g2.drawLine(x + 7, y + 11, x + 12, y + 5);
+            } else if (kind == Kind.FAIL) {
+                g2.drawLine(x + 5, y + 5, x + 11, y + 11);
+                g2.drawLine(x + 11, y + 5, x + 5, y + 11);
+            } else {
+                g2.fillOval(x + 7, y + 4, 2, 2);
+                g2.drawLine(x + 8, y + 8, x + 8, y + 12);
+            }
+            g2.dispose();
+        }
+    }
+
+    static Insets defaultPadding() {
+        return new Insets(14, 16, 14, 16);
+    }
+
+    static FlowLayout createWrapLayout(int align, int hgap, int vgap) {
+        return new WrapLayout(align, hgap, vgap);
+    }
+
+    static <T extends JComponent> T styleField(T comp, int width) {
+        Dimension pref = comp.getPreferredSize();
+        int targetW = width > 0 ? width : Math.max(120, pref.width);
+        comp.setPreferredSize(new Dimension(targetW, 34));
+        return comp;
+    }
+
+    /**
+     * FlowLayout subclass that computes multi-row preferred height so wrapped toolbars never clip vertically.
+     */
+    private static final class WrapLayout extends FlowLayout {
+
+        WrapLayout(int align, int hgap, int vgap) {
+            super(align, hgap, vgap);
+        }
+
+        @Override
+        public void layoutContainer(Container target) {
+            int oldH = target.getHeight();
+            super.layoutContainer(target);
+            if (target.getWidth() > 0) {
+                Dimension pref = preferredLayoutSize(target);
+                if (Math.abs(pref.height - oldH) > 2) {
+                    SwingUtilities.invokeLater(() -> {
+                        target.invalidate();
+                        Container p = target.getParent();
+                        while (p != null) {
+                            p.invalidate();
+                            if (p instanceof javax.swing.JFrame || p.getParent() == null) {
+                                p.validate();
+                                break;
+                            }
+                            p = p.getParent();
+                        }
+                    });
+                }
+            }
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container target) {
+            return layoutSize(target, true);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container target) {
+            Dimension minimum = layoutSize(target, false);
+            minimum.width -= (getHgap() + 1);
+            return minimum;
+        }
+
+        private Dimension layoutSize(Container target, boolean preferred) {
+            synchronized (target.getTreeLock()) {
+                int targetWidth = target.getSize().width;
+                Container container = target;
+                while (container.getSize().width == 0 && container.getParent() != null) {
+                    container = container.getParent();
+                }
+                if (targetWidth == 0) {
+                    targetWidth = container.getSize().width;
+                }
+                if (targetWidth <= 0) {
+                    return preferred ? super.preferredLayoutSize(target) : super.minimumLayoutSize(target);
+                }
+
+                int hgap = getHgap();
+                int vgap = getVgap();
+                Insets insets = target.getInsets();
+                int horizontalInsetsAndGap = insets.left + insets.right + (hgap * 2);
+                int maxWidth = targetWidth - horizontalInsetsAndGap;
+
+                Dimension dim = new Dimension(0, 0);
+                int rowWidth = 0;
+                int rowHeight = 0;
+
+                int nmembers = target.getComponentCount();
+                for (int i = 0; i < nmembers; i++) {
+                    Component m = target.getComponent(i);
+                    if (m.isVisible()) {
+                        Dimension d = preferred ? m.getPreferredSize() : m.getMinimumSize();
+                        if (rowWidth + d.width > maxWidth && rowWidth > 0) {
+                            addRow(dim, rowWidth, rowHeight);
+                            rowWidth = 0;
+                            rowHeight = 0;
+                        }
+                        if (rowWidth != 0) {
+                            rowWidth += hgap;
+                        }
+                        rowWidth += d.width;
+                        rowHeight = Math.max(rowHeight, d.height);
+                    }
+                }
+                addRow(dim, rowWidth, rowHeight);
+
+                dim.width += horizontalInsetsAndGap;
+                dim.height += insets.top + insets.bottom + vgap * 2;
+
+                Container scrollPane = SwingUtilities.getAncestorOfClass(JScrollPane.class, target);
+                if (scrollPane != null && target.isValid()) {
+                    dim.width -= (hgap + 1);
+                }
+                return dim;
+            }
+        }
+
+        private void addRow(Dimension dim, int rowWidth, int rowHeight) {
+            dim.width = Math.max(dim.width, rowWidth);
+            if (dim.height > 0) {
+                dim.height += getVgap();
+            }
+            dim.height += rowHeight;
+        }
     }
 }

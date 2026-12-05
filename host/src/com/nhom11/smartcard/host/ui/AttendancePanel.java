@@ -7,14 +7,18 @@ import com.nhom11.smartcard.host.model.VirtualCard;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import com.nhom11.smartcard.host.provider.VirtualCardProvider;
 import com.nhom11.smartcard.host.service.AttendanceService;
+import com.nhom11.smartcard.host.service.CardPhotoService;
 import com.nhom11.smartcard.host.service.PunchResult;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.event.HierarchyEvent;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,29 +34,39 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SwingConstants;
+import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
 
 /**
- * Swing panel for US10: check-in and check-out punching and live punch history.
+ * Swing panel for check-in and check-out punching and live punch history.
  */
 public class AttendancePanel extends JPanel {
+
+    private static final DateTimeFormatter CLOCK_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final DateTimeFormatter CLOCK_DATE_FMT = DateTimeFormatter.ofPattern("EEEE, dd/MM/yyyy");
 
     private final EmployeeProvider employeeProvider;
     private final VirtualCardProvider cardProvider;
     private final AttendanceService attendanceService;
     private final BooleanSupplier securityCheckEnabled;
     private final Runnable onGatewayActivity;
+    private final CardPhotoService photoService;
 
     private final JComboBox<CardOption> cardCombo = new JComboBox<>();
     private final JLabel cardInfoLabel = new JLabel("-");
     private final JTextField timestampField = new JTextField(19);
     private final JCheckBox useCurrentTimeCheckbox = new JCheckBox("Tự lấy giờ hiện tại", true);
     private final JButton nowButton = new JButton("Giờ hiện tại");
-    private final JCheckBox allowOrphanCheckbox = new JCheckBox("Cho phép ghi ca thiếu cặp (test US11)");
-    private final JPanel timeTools = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-    private final JLabel statusBanner = new JLabel("Chọn thẻ ảo và nhấn Vào ca / Ra ca để chấm công.");
+    private final JCheckBox allowOrphanCheckbox = new JCheckBox("Cho phép ghi ca thiếu cặp (test)");
+    private final JPanel timeTools = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
+    private final JLabel statusBanner = new JLabel("Chọn thẻ và nhấn Vào ca / Ra ca để chấm công.");
     private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
             "Mã bản ghi", "Mã NV", "Họ tên", "Mã thẻ", "Loại", "Thời điểm", "Nguồn", "Ghi chú");
+    private final SmartCardVisualPanel cardVisual = new SmartCardVisualPanel();
+    private final JLabel clockTimeLabel = new JLabel("00:00:00", SwingConstants.RIGHT);
+    private final JLabel clockDateLabel = new JLabel("", SwingConstants.RIGHT);
+
     private boolean adminScope = true;
     private String restrictedEmployeeId = null;
 
@@ -61,7 +75,7 @@ public class AttendancePanel extends JPanel {
             VirtualCardProvider cardProvider,
             AttendanceService attendanceService,
             BooleanSupplier securityCheckEnabled) {
-        this(employeeProvider, cardProvider, attendanceService, securityCheckEnabled, () -> { });
+        this(employeeProvider, cardProvider, attendanceService, securityCheckEnabled, () -> { }, null);
     }
 
     public AttendancePanel(
@@ -70,64 +84,132 @@ public class AttendancePanel extends JPanel {
             AttendanceService attendanceService,
             BooleanSupplier securityCheckEnabled,
             Runnable onGatewayActivity) {
+        this(employeeProvider, cardProvider, attendanceService, securityCheckEnabled, onGatewayActivity, null);
+    }
+
+    public AttendancePanel(
+            EmployeeProvider employeeProvider,
+            VirtualCardProvider cardProvider,
+            AttendanceService attendanceService,
+            BooleanSupplier securityCheckEnabled,
+            Runnable onGatewayActivity,
+            CardPhotoService photoService) {
         this.employeeProvider = employeeProvider;
         this.cardProvider = cardProvider;
         this.attendanceService = attendanceService;
         this.securityCheckEnabled = securityCheckEnabled;
         this.onGatewayActivity = onGatewayActivity;
+        this.photoService = photoService;
 
-        setLayout(new BorderLayout(10, 10));
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        setLayout(new BorderLayout(12, 12));
+        setBackground(UiTheme.APP_BG);
+        setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
         add(buildControlPanel(), BorderLayout.NORTH);
         add(buildTablePanel(), BorderLayout.CENTER);
+        statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
         add(statusBanner, BorderLayout.SOUTH);
-        UiTheme.setNeutralBanner(statusBanner, "Chọn thẻ ảo và nhấn Vào ca / Ra ca để chấm công.");
+        UiTheme.setNeutralBanner(statusBanner, "Chọn thẻ và nhấn Vào ca / Ra ca để chấm công.");
 
+        startLiveClock();
         refreshData();
     }
 
+    private void startLiveClock() {
+        updateClockText();
+        Timer timer = new Timer(1000, e -> updateClockText());
+        timer.setRepeats(true);
+        addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
+                if (isShowing()) {
+                    updateClockText();
+                    if (!timer.isRunning()) {
+                        timer.start();
+                    }
+                } else {
+                    timer.stop();
+                }
+            }
+        });
+    }
+
+    private void updateClockText() {
+        LocalDateTime now = LocalDateTime.now();
+        clockTimeLabel.setText(now.format(CLOCK_TIME_FMT));
+        clockDateLabel.setText(now.format(CLOCK_DATE_FMT));
+    }
+
     private JPanel buildControlPanel() {
+        JPanel topWrapper = new JPanel(new BorderLayout(14, 0));
+        topWrapper.setOpaque(false);
+
+        JPanel formCard = UiTheme.createCardPanel(new BorderLayout(0, 10));
+
+        JPanel headerRow = new JPanel(new BorderLayout(16, 0));
+        headerRow.setOpaque(false);
+        headerRow.add(UiTheme.createSectionHeader(
+                "Chấm công vào ca / ra ca",
+                "Quẹt thẻ để ghi nhận thời điểm vào hoặc ra ca làm việc"), BorderLayout.CENTER);
+
+        JPanel clockBox = new JPanel(new BorderLayout(0, 2));
+        clockBox.setOpaque(false);
+        clockBox.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 4));
+        clockTimeLabel.setFont(clockTimeLabel.getFont().deriveFont(Font.BOLD, 24f));
+        clockTimeLabel.setForeground(UiTheme.PRIMARY);
+        clockDateLabel.setFont(clockDateLabel.getFont().deriveFont(Font.PLAIN, 11.5f));
+        clockDateLabel.setForeground(UiTheme.TEXT_SECONDARY);
+        clockBox.add(clockTimeLabel, BorderLayout.NORTH);
+        clockBox.add(clockDateLabel, BorderLayout.SOUTH);
+        headerRow.add(clockBox, BorderLayout.EAST);
+
+        formCard.add(headerRow, BorderLayout.NORTH);
+
         JPanel form = new JPanel(new GridBagLayout());
-        form.setBorder(BorderFactory.createTitledBorder("US10 — Chấm công vào ca / ra ca"));
+        form.setOpaque(false);
         GridBagConstraints gbc = new GridBagConstraints();
-        gbc.insets = new Insets(5, 6, 5, 6);
+        gbc.insets = new Insets(6, 4, 6, 8);
         gbc.anchor = GridBagConstraints.WEST;
 
         gbc.gridx = 0;
         gbc.gridy = 0;
-        form.add(new JLabel("Thẻ ảo:"), gbc);
+        form.add(new JLabel("Thẻ nhân viên:"), gbc);
 
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
+        cardCombo.setPreferredSize(new Dimension(260, 34));
         cardCombo.addActionListener(e -> updateSelectedCardInfo());
         form.add(cardCombo, gbc);
-
-        gbc.gridx = 2;
-        gbc.fill = GridBagConstraints.NONE;
-        gbc.weightx = 0.0;
-        form.add(new JLabel("Thông tin thẻ:"), gbc);
-
-        gbc.gridx = 3;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        gbc.weightx = 1.0;
-        cardInfoLabel.setFont(cardInfoLabel.getFont().deriveFont(Font.BOLD));
-        form.add(cardInfoLabel, gbc);
 
         gbc.gridx = 0;
         gbc.gridy = 1;
         gbc.fill = GridBagConstraints.NONE;
         gbc.weightx = 0.0;
-        form.add(new JLabel("Thời điểm (yyyy-MM-dd HH:mm:ss):"), gbc);
+        form.add(new JLabel("Thông tin thẻ:"), gbc);
+
+        gbc.gridx = 1;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.weightx = 1.0;
+        cardInfoLabel.setFont(cardInfoLabel.getFont().deriveFont(Font.BOLD, 12.5f));
+        cardInfoLabel.setForeground(UiTheme.TEXT_PRIMARY);
+        form.add(cardInfoLabel, gbc);
+
+        gbc.gridx = 0;
+        gbc.gridy = 2;
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.weightx = 0.0;
+        form.add(new JLabel("Thời điểm:"), gbc);
 
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
         timestampField.setText(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS).format(UiTheme.DATE_TIME_FMT));
         timestampField.setEnabled(false);
+        timestampField.setPreferredSize(new Dimension(220, 34));
         form.add(timestampField, gbc);
 
+        useCurrentTimeCheckbox.setOpaque(false);
+        allowOrphanCheckbox.setOpaque(false);
         useCurrentTimeCheckbox.addActionListener(e -> {
             boolean autoNow = useCurrentTimeCheckbox.isSelected();
             timestampField.setEnabled(!autoNow);
@@ -136,47 +218,71 @@ public class AttendancePanel extends JPanel {
             }
         });
 
+        UiTheme.styleSecondaryButton(nowButton);
         nowButton.addActionListener(e -> timestampField.setText(
                 LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS).format(UiTheme.DATE_TIME_FMT)));
 
+        timeTools.setOpaque(false);
         timeTools.add(useCurrentTimeCheckbox);
         timeTools.add(nowButton);
         timeTools.add(allowOrphanCheckbox);
 
-        gbc.gridx = 2;
+        gbc.gridx = 0;
+        gbc.gridy = 3;
         gbc.gridwidth = 2;
+        gbc.fill = GridBagConstraints.BOTH;
         form.add(timeTools, gbc);
 
-        JButton checkInBtn = new JButton("Vào ca (CHECK_IN)");
+        JButton checkInBtn = new JButton("VÀO CA (CHECK_IN)");
+        UiTheme.styleSuccessButton(checkInBtn);
+        checkInBtn.setPreferredSize(new Dimension(140, 40));
         checkInBtn.addActionListener(e -> executePunch(AttendanceEventType.CHECK_IN));
 
-        JButton checkOutBtn = new JButton("Ra ca (CHECK_OUT)");
+        JButton checkOutBtn = new JButton("RA CA (CHECK_OUT)");
+        UiTheme.stylePrimaryButton(checkOutBtn);
+        checkOutBtn.setPreferredSize(new Dimension(140, 40));
         checkOutBtn.addActionListener(e -> executePunch(AttendanceEventType.CHECK_OUT));
 
-        JPanel buttonRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        JPanel buttonRow = new JPanel(new java.awt.GridLayout(1, 2, 10, 0));
+        buttonRow.setOpaque(false);
         buttonRow.add(checkInBtn);
         buttonRow.add(checkOutBtn);
 
-        gbc.gridx = 1;
-        gbc.gridy = 2;
-        gbc.gridwidth = 3;
+        gbc.gridx = 0;
+        gbc.gridy = 4;
+        gbc.gridwidth = 2;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
         form.add(buttonRow, gbc);
 
-        return form;
+        formCard.add(form, BorderLayout.CENTER);
+
+        JPanel cardPreviewBox = UiTheme.createCardPanel(new BorderLayout(0, 4));
+        cardPreviewBox.add(UiTheme.createCardPreviewHeader("Thẻ đang quẹt", cardVisual), BorderLayout.NORTH);
+        cardPreviewBox.add(cardVisual, BorderLayout.CENTER);
+
+        topWrapper.add(formCard, BorderLayout.CENTER);
+        topWrapper.add(cardPreviewBox, BorderLayout.EAST);
+        return topWrapper;
     }
 
-    private JScrollPane buildTablePanel() {
+    private JPanel buildTablePanel() {
+        JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        tableCard.add(UiTheme.createSectionHeader(
+                "Lịch sử chấm công gần đây",
+                "Các bản ghi mới nhất hiển thị ở trên cùng"), BorderLayout.NORTH);
+
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
         JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createTitledBorder("Danh sách bản ghi chấm công (mới nhất ở trên)"));
-        return scrollPane;
+        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        tableCard.add(scrollPane, BorderLayout.CENTER);
+        return tableCard;
     }
 
     private void executePunch(AttendanceEventType eventType) {
         CardOption selected = (CardOption) cardCombo.getSelectedItem();
         if (selected == null) {
-            UiTheme.setBanner(statusBanner, false, "Không có thẻ ảo nào được chọn.");
+            UiTheme.setBanner(statusBanner, false, "Không có thẻ nào được chọn.");
             return;
         }
         LocalDateTime ts;
@@ -202,6 +308,7 @@ public class AttendancePanel extends JPanel {
         String swHex = String.format("0x%04X", result.getCardStatusWord());
         UiTheme.setBanner(statusBanner, result.isAccepted(),
                 result.getMessage() + " (SW=" + swHex + ")");
+        cardVisual.triggerScanFeedback(result.isAccepted());
         refreshTable();
         onGatewayActivity.run();
     }
@@ -216,7 +323,7 @@ public class AttendancePanel extends JPanel {
             allowOrphanCheckbox.setSelected(false);
             timestampField.setEnabled(false);
         }
-        UiTheme.setNeutralBanner(statusBanner, "Chọn thẻ ảo và nhấn Vào ca / Ra ca để chấm công.");
+        UiTheme.setNeutralBanner(statusBanner, "Chọn thẻ và nhấn Vào ca / Ra ca để chấm công.");
         refreshData();
     }
 
@@ -252,7 +359,7 @@ public class AttendancePanel extends JPanel {
         refreshTable();
         if (!adminScope && restrictedEmployeeId == null) {
             UiTheme.setBanner(statusBanner, false,
-                    "Tài khoản chưa gắn mã nhân viên — liên hệ quản trị viên để gán trong tab Tài khoản.");
+                    "Tài khoản chưa gắn mã nhân viên — liên hệ quản trị viên để gán trong mục Tài khoản.");
         }
     }
 
@@ -260,16 +367,20 @@ public class AttendancePanel extends JPanel {
         CardOption selected = (CardOption) cardCombo.getSelectedItem();
         if (selected == null) {
             cardInfoLabel.setText("-");
+            cardVisual.setCard(null, null, (byte[]) null);
             return;
         }
         VirtualCard card = cardProvider.findByCardId(selected.cardId).orElse(null);
         if (card == null) {
             cardInfoLabel.setText("Không tìm thấy thẻ");
+            cardVisual.setCard(null, null, (byte[]) null);
             return;
         }
-        String empInfo = employeeProvider.findById(card.getEmployeeId())
-                .map(e -> e.getFullName() + " (" + e.getDepartment() + ")")
-                .orElse(card.getEmployeeId());
+        Employee emp = employeeProvider.findById(card.getEmployeeId()).orElse(null);
+        cardVisual.setCard(emp, card, photoService);
+        String empInfo = emp != null
+                ? emp.getFullName() + " (" + emp.getDepartment() + ")"
+                : card.getEmployeeId();
         cardInfoLabel.setText(empInfo
                 + " | Trạng thái: " + card.getStatus()
                 + " | PIN: " + (card.isPinVerified() ? "OK" : "Chưa")

@@ -5,11 +5,19 @@ import com.nhom11.smartcard.host.model.Employee;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import com.nhom11.smartcard.host.service.AttendanceStatisticsService;
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.RenderingHints;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,13 +27,13 @@ import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
-import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableModel;
 
 /**
- * Swing panel for US13: attendance statistics across employees, departments, and date ranges.
+ * Swing panel for attendance statistics across employees, departments, and date ranges with KPI cards and chart.
  */
 public class StatisticsPanel extends JPanel {
 
@@ -37,12 +45,13 @@ public class StatisticsPanel extends JPanel {
     private final JTextField fromDateField = new JTextField(10);
     private final JTextField toDateField = new JTextField(10);
 
-    private final JLabel kpiPunches = createKpiLabel("Tổng lượt chấm công", "0");
-    private final JLabel kpiCompleted = createKpiLabel("Ca hoàn chỉnh", "0");
-    private final JLabel kpiIncomplete = createKpiLabel("Ca thiếu dữ liệu", "0");
-    private final JLabel kpiWorkDays = createKpiLabel("Tổng ngày công", "0");
-    private final JLabel kpiTotalHours = createKpiLabel("Tổng giờ làm", "0.00");
+    private final JLabel kpiPunchesVal = new JLabel("0");
+    private final JLabel kpiCompletedVal = new JLabel("0");
+    private final JLabel kpiIncompleteVal = new JLabel("0");
+    private final JLabel kpiWorkDaysVal = new JLabel("0");
+    private final JLabel kpiTotalHoursVal = new JLabel("0.00");
 
+    private final HoursBarChartPanel chartPanel = new HoursBarChartPanel();
     private final JLabel statusBanner = new JLabel("Chọn bộ lọc và nhấn Thống kê.");
     private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
             "Mã NV", "Họ tên", "Phòng ban", "Tổng lượt", "Lượt vào", "Lượt ra",
@@ -54,27 +63,40 @@ public class StatisticsPanel extends JPanel {
         this.employeeProvider = employeeProvider;
         this.statisticsService = statisticsService;
 
-        setLayout(new BorderLayout(10, 10));
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        setLayout(new BorderLayout(12, 12));
+        setBackground(UiTheme.APP_BG);
+        setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
         LocalDate today = LocalDate.now();
         fromDateField.setText(today.minusDays(7).format(UiTheme.DATE_FMT));
         toDateField.setText(today.format(UiTheme.DATE_FMT));
 
-        JPanel top = new JPanel(new BorderLayout(8, 8));
+        JPanel top = new JPanel(new BorderLayout(10, 10));
+        top.setOpaque(false);
         top.add(buildFilterBar(), BorderLayout.NORTH);
         top.add(buildKpiRow(), BorderLayout.CENTER);
 
         add(top, BorderLayout.NORTH);
-        add(buildTablePanel(), BorderLayout.CENTER);
+        add(buildMainArea(), BorderLayout.CENTER);
+        statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
         add(statusBanner, BorderLayout.SOUTH);
 
         refreshData();
     }
 
     private JPanel buildFilterBar() {
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
-        bar.setBorder(BorderFactory.createTitledBorder("US13 — Thống kê dữ liệu chấm công"));
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        card.add(UiTheme.createSectionHeader(
+                "Thống kê dữ liệu chấm công",
+                "Tổng hợp số lượt chấm công, ngày công và giờ làm trung bình theo nhân viên / phòng ban"), BorderLayout.NORTH);
+
+        JPanel bar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 6, 4));
+        bar.setOpaque(false);
+
+        UiTheme.styleField(employeeCombo, 145);
+        UiTheme.styleField(departmentCombo, 130);
+        UiTheme.styleField(fromDateField, 92);
+        UiTheme.styleField(toDateField, 92);
 
         bar.add(new JLabel("Nhân viên:"));
         bar.add(employeeCombo);
@@ -86,28 +108,51 @@ public class StatisticsPanel extends JPanel {
         bar.add(toDateField);
 
         JButton runButton = new JButton("Thống kê");
+        UiTheme.stylePrimaryButton(runButton);
+        runButton.setPreferredSize(new Dimension(96, 34));
         runButton.addActionListener(e -> runStatistics());
         bar.add(runButton);
 
-        return bar;
+        card.add(bar, BorderLayout.CENTER);
+        return card;
     }
 
     private JPanel buildKpiRow() {
-        JPanel row = new JPanel(new GridLayout(1, 5, 10, 0));
-        row.add(kpiPunches);
-        row.add(kpiCompleted);
-        row.add(kpiIncomplete);
-        row.add(kpiWorkDays);
-        row.add(kpiTotalHours);
+        JPanel row = new JPanel(new GridLayout(1, 5, 12, 0));
+        row.setOpaque(false);
+        row.add(UiTheme.createKpiCard("TỔNG LƯỢT CHẤM", kpiPunchesVal, "Lượt vào & ra ca", UiTheme.PRIMARY));
+        row.add(UiTheme.createKpiCard("CA HOÀN CHỈNH", kpiCompletedVal, "Đã ghép đủ cặp", UiTheme.SUCCESS));
+        row.add(UiTheme.createKpiCard("CA THIẾU DỮ LIỆU", kpiIncompleteVal, "Cần kiểm tra lại", UiTheme.WARNING));
+        row.add(UiTheme.createKpiCard("TỔNG NGÀY CÔNG", kpiWorkDaysVal, "Ngày có phát sinh ca", new Color(99, 102, 241)));
+        row.add(UiTheme.createKpiCard("TỔNG GIỜ LÀM", kpiTotalHoursVal, "Tổng số giờ quy đổi", new Color(13, 148, 136)));
         return row;
     }
 
-    private JScrollPane buildTablePanel() {
+    private JSplitPane buildMainArea() {
+        JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        tableCard.add(UiTheme.createSectionHeader("Bảng tổng hợp theo nhân viên", null), BorderLayout.NORTH);
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
         JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createTitledBorder("Bảng tổng hợp theo nhân viên"));
-        return scrollPane;
+        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        tableCard.add(scrollPane, BorderLayout.CENTER);
+
+        JPanel chartCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        chartCard.add(UiTheme.createSectionHeader(
+                "Biểu đồ tổng giờ làm",
+                "So sánh tổng giờ làm việc theo từng nhân viên"), BorderLayout.NORTH);
+        JScrollPane chartScroll = new JScrollPane(chartPanel);
+        chartScroll.setBorder(null);
+        chartScroll.setOpaque(false);
+        chartScroll.getViewport().setOpaque(false);
+        chartCard.add(chartScroll, BorderLayout.CENTER);
+        chartCard.setPreferredSize(new Dimension(600, 220));
+
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, chartCard);
+        split.setResizeWeight(0.48);
+        split.setOpaque(false);
+        split.setBorder(null);
+        return split;
     }
 
     public final void refreshData() {
@@ -186,11 +231,12 @@ public class StatisticsPanel extends JPanel {
             });
         }
 
-        updateKpiLabel(kpiPunches, "Tổng lượt chấm công", String.valueOf(sumPunches));
-        updateKpiLabel(kpiCompleted, "Ca hoàn chỉnh", String.valueOf(sumCompleted));
-        updateKpiLabel(kpiIncomplete, "Ca thiếu dữ liệu", String.valueOf(sumIncomplete));
-        updateKpiLabel(kpiWorkDays, "Tổng ngày công", String.valueOf(sumWorkDays));
-        updateKpiLabel(kpiTotalHours, "Tổng giờ làm", sumHours.setScale(2).toPlainString());
+        kpiPunchesVal.setText(String.valueOf(sumPunches));
+        kpiCompletedVal.setText(String.valueOf(sumCompleted));
+        kpiIncompleteVal.setText(String.valueOf(sumIncomplete));
+        kpiWorkDaysVal.setText(String.valueOf(sumWorkDays));
+        kpiTotalHoursVal.setText(sumHours.setScale(2).toPlainString());
+        chartPanel.setData(rows);
 
         if (sumPunches == 0) {
             UiTheme.setNeutralBanner(statusBanner,
@@ -201,22 +247,90 @@ public class StatisticsPanel extends JPanel {
         }
     }
 
-    private static JLabel createKpiLabel(String title, String value) {
-        JLabel label = new JLabel("", SwingConstants.CENTER);
-        label.setOpaque(true);
-        label.setBackground(UiTheme.COLOR_NEUTRAL_BG);
-        label.setForeground(UiTheme.COLOR_NEUTRAL_FG);
-        label.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(new java.awt.Color(203, 213, 225)),
-                BorderFactory.createEmptyBorder(8, 8, 8, 8)));
-        label.setFont(label.getFont().deriveFont(Font.BOLD));
-        updateKpiLabel(label, title, value);
-        return label;
-    }
+    private static final class HoursBarChartPanel extends JPanel {
+        private List<AttendanceStatistics> items = new ArrayList<>();
 
-    private static void updateKpiLabel(JLabel label, String title, String value) {
-        label.setText("<html><div style='text-align:center;'>" + title + "<br><span style='font-size:14px;'>"
-                + value + "</span></div></html>");
+        HoursBarChartPanel() {
+            setOpaque(false);
+        }
+
+        void setData(List<AttendanceStatistics> rows) {
+            this.items = rows == null ? new ArrayList<>() : new ArrayList<>(rows);
+            int rowsCount = Math.max(1, this.items.size());
+            setPreferredSize(new Dimension(400, Math.max(110, rowsCount * 30 + 12)));
+            revalidate();
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+            int w = getWidth();
+            int h = getHeight();
+            Font base = getFont() != null ? getFont() : UiTheme.resolveCrispFont(12);
+
+            if (items.isEmpty()) {
+                g2.setColor(UiTheme.TEXT_SECONDARY);
+                g2.setFont(base.deriveFont(Font.ITALIC, 12.5f));
+                String empty = "Chưa có dữ liệu biểu đồ";
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(empty, (w - fm.stringWidth(empty)) / 2, h / 2);
+                g2.dispose();
+                return;
+            }
+
+            double maxHours = 1.0;
+            for (AttendanceStatistics s : items) {
+                maxHours = Math.max(maxHours, s.getTotalHours().doubleValue());
+            }
+
+            int maxBars = items.size();
+            int labelW = 120;
+            int valueW = 54;
+            int leftPad = 6;
+            int rightPad = 8;
+            int barAreaW = Math.max(40, w - labelW - valueW - leftPad - rightPad);
+            int topPad = 4;
+            int rowH = 30;
+            int barH = 16;
+
+            for (int i = 0; i < maxBars; i++) {
+                AttendanceStatistics s = items.get(i);
+                int ry = topPad + i * rowH;
+                int cy = ry + rowH / 2;
+
+                g2.setColor(UiTheme.TEXT_PRIMARY);
+                g2.setFont(base.deriveFont(Font.BOLD, 11.5f));
+                String name = s.getFullName();
+                FontMetrics fm = g2.getFontMetrics();
+                while (fm.stringWidth(name) > labelW - 8 && name.length() > 3) {
+                    name = name.substring(0, name.length() - 2) + "…";
+                }
+                g2.drawString(name, leftPad, cy + 4);
+
+                int bx = leftPad + labelW;
+                int by = cy - barH / 2;
+                g2.setColor(new Color(241, 245, 249));
+                g2.fillRoundRect(bx, by, barAreaW, barH, 8, 8);
+
+                double hours = s.getTotalHours().doubleValue();
+                int fillW = hours <= 0 ? 0 : Math.max(8, (int) Math.round((hours / maxHours) * barAreaW));
+                if (fillW > 0) {
+                    g2.setPaint(new GradientPaint(bx, by, UiTheme.PRIMARY, bx + fillW, by, new Color(59, 130, 246)));
+                    g2.fillRoundRect(bx, by, fillW, barH, 8, 8);
+                }
+
+                g2.setColor(UiTheme.TEXT_SECONDARY);
+                g2.setFont(base.deriveFont(Font.BOLD, 11.5f));
+                String valStr = s.getTotalHours().setScale(1, java.math.RoundingMode.HALF_UP).toPlainString() + "h";
+                g2.drawString(valStr, bx + barAreaW + 8, cy + 4);
+            }
+            g2.dispose();
+        }
     }
 
     private static final class FilterOption {

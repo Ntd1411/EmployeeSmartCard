@@ -6,7 +6,11 @@ import com.nhom11.smartcard.host.model.WorkShift;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import com.nhom11.smartcard.host.service.ShiftPairingService;
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.GridLayout;
 import java.time.LocalDate;
 import java.util.List;
 import javax.swing.BorderFactory;
@@ -31,6 +35,9 @@ public class ShiftCalculationPanel extends JPanel {
     private final JTextField fromDateField = new JTextField(10);
     private final JTextField toDateField = new JTextField(10);
     private final JLabel statusBanner = new JLabel("Chọn nhân viên và khoảng ngày rồi nhấn Tính giờ làm.");
+    private final JLabel kpiTotalVal = new JLabel("0");
+    private final JLabel kpiCompleteVal = new JLabel("0");
+    private final JLabel kpiIncompleteVal = new JLabel("0");
     private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
             "Mã ca", "Mã NV", "Họ tên", "Ngày làm", "Giờ vào", "Giờ ra", "Số phút", "Số giờ", "Trạng thái");
     private boolean adminScope = true;
@@ -42,23 +49,48 @@ public class ShiftCalculationPanel extends JPanel {
         this.employeeProvider = employeeProvider;
         this.shiftPairingService = shiftPairingService;
 
-        setLayout(new BorderLayout(10, 10));
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        setLayout(new BorderLayout(12, 12));
+        setBackground(UiTheme.APP_BG);
+        setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
         LocalDate today = LocalDate.now();
         fromDateField.setText(today.minusDays(7).format(UiTheme.DATE_FMT));
         toDateField.setText(today.format(UiTheme.DATE_FMT));
 
-        add(buildFilterBar(), BorderLayout.NORTH);
+        JPanel top = new JPanel(new BorderLayout(10, 10));
+        top.setOpaque(false);
+        top.add(buildFilterBar(), BorderLayout.NORTH);
+        top.add(buildKpiRow(), BorderLayout.CENTER);
+
+        add(top, BorderLayout.NORTH);
         add(buildTablePanel(), BorderLayout.CENTER);
+        statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
         add(statusBanner, BorderLayout.SOUTH);
 
         refreshData();
     }
 
+    private JPanel buildKpiRow() {
+        JPanel row = new JPanel(new GridLayout(1, 3, 12, 0));
+        row.setOpaque(false);
+        row.add(UiTheme.createKpiCard("TỔNG SỐ CA", kpiTotalVal, "Trong khoảng thời gian lọc", UiTheme.PRIMARY));
+        row.add(UiTheme.createKpiCard("CA ĐỦ CẶP", kpiCompleteVal, "Có đủ giờ vào & giờ ra", UiTheme.SUCCESS));
+        row.add(UiTheme.createKpiCard("CA THIẾU / LỖI", kpiIncompleteVal, "Thiếu lượt hoặc sai thứ tự", UiTheme.WARNING));
+        return row;
+    }
+
     private JPanel buildFilterBar() {
-        JPanel bar = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 6));
-        bar.setBorder(BorderFactory.createTitledBorder("US11 — Tự động tính thời gian làm việc"));
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        card.add(UiTheme.createSectionHeader(
+                "Tính thời gian làm việc theo ca",
+                "Ghép cặp lượt vào/ra ca tự động và đánh dấu các ca thiếu dữ liệu"), BorderLayout.NORTH);
+
+        JPanel bar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 10, 6));
+        bar.setOpaque(false);
+
+        UiTheme.styleField(employeeCombo, 195);
+        UiTheme.styleField(fromDateField, 108);
+        UiTheme.styleField(toDateField, 108);
 
         bar.add(new JLabel("Nhân viên:"));
         bar.add(employeeCombo);
@@ -68,18 +100,24 @@ public class ShiftCalculationPanel extends JPanel {
         bar.add(toDateField);
 
         JButton calcButton = new JButton("Tính thời gian làm việc");
+        UiTheme.stylePrimaryButton(calcButton);
+        calcButton.setPreferredSize(new Dimension(176, 34));
         calcButton.addActionListener(e -> recalculate());
         bar.add(calcButton);
 
-        return bar;
+        card.add(bar, BorderLayout.CENTER);
+        return card;
     }
 
-    private JScrollPane buildTablePanel() {
+    private JPanel buildTablePanel() {
+        JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        tableCard.add(UiTheme.createSectionHeader("Kết quả ghép cặp ca làm việc", null), BorderLayout.NORTH);
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
         JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createTitledBorder("Kết quả ghép cặp ca & xử lý ca thiếu dữ liệu"));
-        return scrollPane;
+        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        tableCard.add(scrollPane, BorderLayout.CENTER);
+        return tableCard;
     }
 
     /** Restricts shift calculation view to the signed-in employee when not ADMIN. */
@@ -172,6 +210,10 @@ public class ShiftCalculationPanel extends JPanel {
                     formatShiftStatus(s.getStatus())
             });
         }
+
+        kpiTotalVal.setText(String.valueOf(shifts.size()));
+        kpiCompleteVal.setText(String.valueOf(completeCount));
+        kpiIncompleteVal.setText(String.valueOf(incompleteCount));
 
         UiTheme.setNeutralBanner(statusBanner,
                 "Tổng số ca: " + shifts.size()

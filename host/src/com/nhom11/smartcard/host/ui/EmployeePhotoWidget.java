@@ -2,20 +2,26 @@ package com.nhom11.smartcard.host.ui;
 
 import com.nhom11.smartcard.host.provider.PhotoTransfer;
 import com.nhom11.smartcard.host.service.CardPhotoService;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Image;
+import java.awt.RenderingHints;
+import java.awt.geom.RoundRectangle2D;
 import java.io.File;
 import java.util.Optional;
-import javax.swing.BorderFactory;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.SwingConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
 /**
@@ -29,7 +35,7 @@ public final class EmployeePhotoWidget extends JPanel {
     private final CardPhotoService photoService;
     private final Runnable onGatewayActivity;
 
-    private final JLabel previewLabel = new JLabel("Chưa có ảnh", SwingConstants.CENTER);
+    private final PhotoFramePanel previewFrame = new PhotoFramePanel();
     private final JLabel infoLabel = new JLabel("Chưa chọn thẻ.");
     private final JButton uploadButton = new JButton("Chọn & lưu ảnh (≤ 16 KiB)");
     private final JButton reloadButton = new JButton("Đọc lại ảnh");
@@ -45,24 +51,33 @@ public final class EmployeePhotoWidget extends JPanel {
         this.photoService = photoService;
         this.onGatewayActivity = onGatewayActivity;
 
-        setLayout(new BorderLayout(10, 6));
-        setBorder(BorderFactory.createTitledBorder("Ảnh thẻ nhân viên (JPEG ≤ 16 KiB)"));
+        setLayout(new BorderLayout(0, 8));
+        setOpaque(false);
 
-        previewLabel.setPreferredSize(new Dimension(PREVIEW_W + 8, PREVIEW_H + 8));
-        previewLabel.setOpaque(true);
-        previewLabel.setBackground(new Color(245, 247, 250));
-        previewLabel.setForeground(UiTheme.COLOR_NEUTRAL_FG);
-        previewLabel.setBorder(BorderFactory.createLineBorder(new Color(200, 208, 218)));
-        add(previewLabel, BorderLayout.WEST);
+        add(UiTheme.createSectionHeader(
+                "Ảnh thẻ nhân viên",
+                "Định dạng JPEG tự động nén ≤ 16 KiB lưu trên chip / máy chủ"), BorderLayout.NORTH);
 
-        JPanel right = new JPanel(new BorderLayout(4, 6));
+        JPanel body = new JPanel(new BorderLayout(14, 8));
+        body.setOpaque(false);
+        body.add(previewFrame, BorderLayout.WEST);
+
+        JPanel right = new JPanel(new BorderLayout(4, 10));
+        right.setOpaque(false);
+        infoLabel.setForeground(UiTheme.TEXT_SECONDARY);
+        infoLabel.setFont(infoLabel.getFont().deriveFont(12.5f));
         right.add(infoLabel, BorderLayout.NORTH);
 
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JPanel buttons = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
+        buttons.setOpaque(false);
+        UiTheme.stylePrimaryButton(uploadButton);
+        UiTheme.styleSecondaryButton(reloadButton);
         buttons.add(uploadButton);
         buttons.add(reloadButton);
-        right.add(buttons, BorderLayout.SOUTH);
-        add(right, BorderLayout.CENTER);
+        right.add(buttons, BorderLayout.CENTER);
+        body.add(right, BorderLayout.CENTER);
+
+        add(body, BorderLayout.CENTER);
 
         uploadButton.addActionListener(e -> chooseAndSavePhoto());
         reloadButton.addActionListener(e -> refreshPhoto());
@@ -83,8 +98,7 @@ public final class EmployeePhotoWidget extends JPanel {
     /** Reloads the photo from jcsl (when connected) or host storage and updates preview. */
     public void refreshPhoto() {
         if (targetCardId == null) {
-            previewLabel.setIcon(null);
-            previewLabel.setText("Chưa có thẻ");
+            previewFrame.setPhoto(null, "Chưa có thẻ");
             infoLabel.setText("Chưa có thẻ gắn với tài khoản.");
             return;
         }
@@ -92,19 +106,16 @@ public final class EmployeePhotoWidget extends JPanel {
             Optional<byte[]> data = photoService.loadPhoto(targetCardId);
             onGatewayActivity.run();
             if (data.isEmpty()) {
-                previewLabel.setIcon(null);
-                previewLabel.setText("Chưa có ảnh");
+                previewFrame.setPhoto(null, "Chưa có ảnh");
                 infoLabel.setText("Thẻ " + targetCardId + ": chưa lưu ảnh.");
                 return;
             }
             byte[] bytes = data.get();
             ImageIcon icon = CardPhotoService.toPreviewIcon(bytes, PREVIEW_W, PREVIEW_H);
-            previewLabel.setIcon(icon);
-            previewLabel.setText("");
+            previewFrame.setPhoto(icon != null ? icon.getImage() : null, "");
             infoLabel.setText("Thẻ " + targetCardId + " — " + bytes.length + " / " + PhotoTransfer.MAX_SIZE + " byte");
         } catch (Exception ex) {
-            previewLabel.setIcon(null);
-            previewLabel.setText("Lỗi đọc");
+            previewFrame.setPhoto(null, "Lỗi đọc");
             infoLabel.setText("Không đọc được ảnh (" + targetCardId + "): " + ex.getMessage());
         }
     }
@@ -124,12 +135,73 @@ public final class EmployeePhotoWidget extends JPanel {
             byte[] saved = photoService.prepareAndSave(targetCardId, file.toPath());
             onGatewayActivity.run();
             ImageIcon icon = CardPhotoService.toPreviewIcon(saved, PREVIEW_W, PREVIEW_H);
-            previewLabel.setIcon(icon);
-            previewLabel.setText("");
+            previewFrame.setPhoto(icon != null ? icon.getImage() : null, "");
             infoLabel.setText("Đã lưu ảnh thẻ " + targetCardId + " (" + saved.length + " / " + PhotoTransfer.MAX_SIZE + " byte)");
         } catch (Exception ex) {
             onGatewayActivity.run();
             JOptionPane.showMessageDialog(this, ex.getMessage(), "Lỗi lưu ảnh thẻ", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private static final class PhotoFramePanel extends JPanel {
+        private Image photo;
+        private String emptyText = "Chưa có ảnh";
+
+        PhotoFramePanel() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(PREVIEW_W + 10, PREVIEW_H + 10));
+            setMinimumSize(new Dimension(PREVIEW_W + 10, PREVIEW_H + 10));
+        }
+
+        void setPhoto(Image image, String emptyText) {
+            this.photo = image;
+            this.emptyText = emptyText == null ? "Chưa có ảnh" : emptyText;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+
+            int w = getWidth();
+            int h = getHeight();
+            RoundRectangle2D shape = new RoundRectangle2D.Double(1, 1, w - 3, h - 3, 14, 14);
+
+            g2.setColor(new Color(248, 250, 252));
+            g2.fill(shape);
+
+            if (photo != null) {
+                java.awt.Shape prev = g2.getClip();
+                g2.setClip(shape);
+                int pad = 4;
+                g2.drawImage(photo, pad, pad, w - pad * 2, h - pad * 2, null);
+                g2.setClip(prev);
+                g2.setColor(new Color(203, 213, 225));
+                g2.setStroke(new BasicStroke(1.2f));
+                g2.draw(shape);
+            } else {
+                g2.setColor(new Color(148, 163, 184));
+                g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
+                        1f, new float[] { 5f, 4f }, 0f));
+                g2.draw(shape);
+
+                // Clean placeholder portrait silhouette
+                int cx = w / 2;
+                int cy = h / 2 - 14;
+                g2.setColor(new Color(203, 213, 225));
+                g2.fillOval(cx - 14, cy - 22, 28, 28);
+                g2.fillArc(cx - 24, cy + 8, 48, 34, 0, 180);
+
+                g2.setFont((getFont() != null ? getFont() : UiTheme.resolveCrispFont(11)).deriveFont(Font.BOLD, 11.5f));
+                g2.setColor(UiTheme.TEXT_SECONDARY);
+                FontMetrics fm = g2.getFontMetrics();
+                g2.drawString(emptyText, (w - fm.stringWidth(emptyText)) / 2, h - 18);
+            }
+            g2.dispose();
         }
     }
 }

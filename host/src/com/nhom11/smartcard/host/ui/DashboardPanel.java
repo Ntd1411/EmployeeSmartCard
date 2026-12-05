@@ -1,0 +1,347 @@
+package com.nhom11.smartcard.host.ui;
+
+import com.nhom11.smartcard.host.model.AccessAttemptLog;
+import com.nhom11.smartcard.host.model.AccessDecision;
+import com.nhom11.smartcard.host.model.AttendanceRecord;
+import com.nhom11.smartcard.host.model.CardStatus;
+import com.nhom11.smartcard.host.model.Employee;
+import com.nhom11.smartcard.host.model.VirtualCard;
+import com.nhom11.smartcard.host.provider.EmployeeProvider;
+import com.nhom11.smartcard.host.provider.VirtualCardProvider;
+import com.nhom11.smartcard.host.repository.AccessLogRepository;
+import com.nhom11.smartcard.host.repository.AttendanceRepository;
+import com.nhom11.smartcard.host.service.CardPhotoService;
+import java.awt.BorderLayout;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GridLayout;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.table.DefaultTableModel;
+
+/**
+ * Executive overview dashboard showing key metrics, featured employee smart card, and recent activity.
+ */
+public final class DashboardPanel extends JPanel {
+
+    private final EmployeeProvider employeeProvider;
+    private final VirtualCardProvider cardProvider;
+    private final AttendanceRepository attendanceRepo;
+    private final AccessLogRepository accessLogRepo;
+    private final CardPhotoService photoService;
+    private final Consumer<String> onNavigate;
+
+    private final JLabel kpi1Value = new JLabel("0");
+    private final JLabel kpi2Value = new JLabel("0");
+    private final JLabel kpi3Value = new JLabel("0");
+    private final JLabel kpi4Value = new JLabel("0");
+
+    private final JLabel kpi1Sub = new JLabel("Nhân sự đang làm việc");
+    private final JLabel kpi2Sub = new JLabel("Thẻ đang hoạt động / tổng số");
+    private final JLabel kpi3Sub = new JLabel("Lượt vào/ra ca trong ngày");
+    private final JLabel kpi4Sub = new JLabel("Lượt truy cập bị từ chối");
+
+    private final JPanel kpiRow = new JPanel(new GridLayout(1, 4, 14, 0));
+    private final DefaultTableModel activityModel = UiTheme.readOnlyTableModel(
+            "Thời điểm", "Phân hệ", "Nhân viên / Thẻ", "Sự kiện", "Kết quả", "Chi tiết");
+    private final SmartCardVisualPanel featuredCard = new SmartCardVisualPanel();
+    private final JLabel featuredCardTitle = new JLabel("Thẻ nhân viên nổi bật");
+
+    private final JButton navSecurityBtn = new JButton("Thiết bị JCSL & Bảo mật");
+
+    private boolean adminScope = true;
+    private String restrictedEmployeeId = null;
+
+    public DashboardPanel(
+            EmployeeProvider employeeProvider,
+            VirtualCardProvider cardProvider,
+            AttendanceRepository attendanceRepo,
+            AccessLogRepository accessLogRepo,
+            CardPhotoService photoService,
+            Consumer<String> onNavigate) {
+        this.employeeProvider = employeeProvider;
+        this.cardProvider = cardProvider;
+        this.attendanceRepo = attendanceRepo;
+        this.accessLogRepo = accessLogRepo;
+        this.photoService = photoService;
+        this.onNavigate = onNavigate;
+
+        setLayout(new BorderLayout(14, 14));
+        setBackground(UiTheme.APP_BG);
+        setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
+
+        rebuildKpiCards();
+        add(kpiRow, BorderLayout.NORTH);
+        add(buildCenterContent(), BorderLayout.CENTER);
+
+        refreshData();
+    }
+
+    public void setScope(boolean admin, String employeeId) {
+        this.adminScope = admin;
+        this.restrictedEmployeeId = admin ? null : employeeId;
+        featuredCardTitle.setText(admin ? "Thẻ nhân viên nổi bật" : "Thẻ nhân viên của tôi");
+        navSecurityBtn.setText(admin ? "Thiết bị JCSL & Bảo mật" : "Kiểm tra bảo mật thẻ");
+        rebuildKpiCards();
+        refreshData();
+    }
+
+    private void rebuildKpiCards() {
+        kpiRow.removeAll();
+        kpiRow.setOpaque(false);
+        if (adminScope) {
+            kpiRow.add(UiTheme.createKpiCard("TỔNG NHÂN VIÊN", kpi1Value, kpi1Sub.getText(), UiTheme.PRIMARY));
+            kpiRow.add(UiTheme.createKpiCard("THẺ HOẠT ĐỘNG", kpi2Value, kpi2Sub.getText(), UiTheme.SUCCESS));
+            kpiRow.add(UiTheme.createKpiCard("CHẤM CÔNG HÔM NAY", kpi3Value, kpi3Sub.getText(), new ColorTag().indigo));
+            kpiRow.add(UiTheme.createKpiCard("CẢNH BÁO TỪ CHỐI", kpi4Value, kpi4Sub.getText(), UiTheme.DANGER));
+        } else {
+            kpiRow.add(UiTheme.createKpiCard("TRẠNG THÁI THẺ", kpi1Value, "Tình trạng thẻ cá nhân", UiTheme.PRIMARY));
+            kpiRow.add(UiTheme.createKpiCard("CHẤM CÔNG HÔM NAY", kpi2Value, "Lượt vào/ra hôm nay", UiTheme.SUCCESS));
+            kpiRow.add(UiTheme.createKpiCard("TỔNG LƯỢT CHẤM CÔNG", kpi3Value, "Lịch sử cá nhân", new ColorTag().indigo));
+            kpiRow.add(UiTheme.createKpiCard("TRUY CẬP BỊ TỪ CHỐI", kpi4Value, "Sự kiện ra vào bị chặn", UiTheme.DANGER));
+        }
+        kpiRow.revalidate();
+        kpiRow.repaint();
+    }
+
+    private static final class ColorTag {
+        final java.awt.Color indigo = new java.awt.Color(99, 102, 241);
+    }
+
+    private JPanel buildCenterContent() {
+        JPanel center = new JPanel(new BorderLayout(14, 0));
+        center.setOpaque(false);
+
+        JPanel activityCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
+        activityCard.add(
+                UiTheme.createSectionHeader("Hoạt động gần đây", "Tổng hợp chấm công và kiểm soát ra vào mới nhất"),
+                BorderLayout.NORTH);
+
+        JTable table = new JTable(activityModel);
+        UiTheme.styleTable(table);
+        table.getColumnModel().getColumn(0).setPreferredWidth(135);
+        table.getColumnModel().getColumn(1).setPreferredWidth(85);
+        table.getColumnModel().getColumn(2).setPreferredWidth(145);
+        table.getColumnModel().getColumn(3).setPreferredWidth(112);
+        table.getColumnModel().getColumn(4).setPreferredWidth(104);
+        table.getColumnModel().getColumn(5).setPreferredWidth(175);
+        activityCard.add(new JScrollPane(table), BorderLayout.CENTER);
+
+        JPanel rightCol = new JPanel();
+        rightCol.setLayout(new BoxLayout(rightCol, BoxLayout.Y_AXIS));
+        rightCol.setOpaque(false);
+        rightCol.setPreferredSize(new Dimension(376, 500));
+
+        JPanel cardPreviewWrapper = UiTheme.createCardPanel(new BorderLayout(0, 4));
+        featuredCardTitle.setFont(featuredCardTitle.getFont().deriveFont(Font.BOLD, 15f));
+        featuredCardTitle.setForeground(UiTheme.TEXT_PRIMARY);
+        cardPreviewWrapper.add(UiTheme.createCardPreviewHeader(featuredCardTitle, featuredCard), BorderLayout.NORTH);
+        cardPreviewWrapper.add(featuredCard, BorderLayout.CENTER);
+
+        JPanel quickActionsCard = UiTheme.createCardPanel(new BorderLayout(0, 10));
+        quickActionsCard.add(
+                UiTheme.createSectionHeader("Thao tác nhanh", "Điều hướng nhanh tới các chức năng chính"),
+                BorderLayout.NORTH);
+
+        JPanel btnGrid = new JPanel(new GridLayout(4, 1, 0, 8));
+        btnGrid.setOpaque(false);
+
+        JButton navAttBtn = new JButton("Chấm công ngay (Vào / Ra ca)");
+        UiTheme.styleSuccessButton(navAttBtn);
+        navAttBtn.addActionListener(e -> onNavigate.accept("ATTENDANCE"));
+
+        JButton navAccessBtn = new JButton("Kiểm soát ra vào khu vực");
+        UiTheme.stylePrimaryButton(navAccessBtn);
+        navAccessBtn.addActionListener(e -> onNavigate.accept("ACCESS"));
+
+        JButton navCardsBtn = new JButton("Quản lý Thẻ & Mã PIN");
+        UiTheme.styleSecondaryButton(navCardsBtn);
+        navCardsBtn.addActionListener(e -> onNavigate.accept("PEOPLE_CARDS"));
+
+        UiTheme.styleSecondaryButton(navSecurityBtn);
+        navSecurityBtn.addActionListener(e -> onNavigate.accept("SECURITY_DEVICE"));
+
+        btnGrid.add(navAttBtn);
+        btnGrid.add(navAccessBtn);
+        btnGrid.add(navCardsBtn);
+        btnGrid.add(navSecurityBtn);
+        quickActionsCard.add(btnGrid, BorderLayout.CENTER);
+
+        rightCol.add(cardPreviewWrapper);
+        rightCol.add(Box.createVerticalStrut(14));
+        rightCol.add(quickActionsCard);
+
+        center.add(activityCard, BorderLayout.CENTER);
+        center.add(rightCol, BorderLayout.EAST);
+        return center;
+    }
+
+    public void refreshData() {
+        List<Employee> employees = employeeProvider.findAll();
+        List<VirtualCard> cards = cardProvider.findAll();
+        Map<String, Employee> empMap = new HashMap<>();
+        for (Employee e : employees) {
+            empMap.put(e.getEmployeeId(), e);
+        }
+
+        LocalDate today = LocalDate.now();
+        List<AttendanceRecord> allAtt = attendanceRepo.findAll();
+        List<AccessAttemptLog> allLogs = accessLogRepo.findAll();
+
+        if (adminScope) {
+            long activeEmployees = employees.stream().filter(Employee::isActive).count();
+            long activeCards = cards.stream().filter(c -> c.getStatus() == CardStatus.ACTIVE).count();
+            long todayAtt = allAtt.stream().filter(r -> r.getTimestamp().toLocalDate().equals(today)).count();
+            long deniedLogs = allLogs.stream().filter(l -> l.getDecision() == AccessDecision.DENY).count();
+
+            kpi1Value.setText(String.valueOf(employees.size()));
+            kpi2Value.setText(activeCards + " / " + cards.size());
+            kpi3Value.setText(String.valueOf(todayAtt));
+            kpi4Value.setText(String.valueOf(deniedLogs));
+            if (kpi1Sub != null) {
+                kpi1Sub.setText(activeEmployees + " nhân viên đang hoạt động");
+            }
+        } else {
+            VirtualCard myCard = findPreferredCard(cards, restrictedEmployeeId);
+            long todayAtt = allAtt.stream()
+                    .filter(r -> restrictedEmployeeId != null && restrictedEmployeeId.equals(r.getEmployeeId()))
+                    .filter(r -> r.getTimestamp().toLocalDate().equals(today))
+                    .count();
+            long totalAtt = allAtt.stream()
+                    .filter(r -> restrictedEmployeeId != null && restrictedEmployeeId.equals(r.getEmployeeId()))
+                    .count();
+            long deniedLogs = allLogs.stream()
+                    .filter(l -> restrictedEmployeeId != null && restrictedEmployeeId.equals(l.getEmployeeId()))
+                    .filter(l -> l.getDecision() == AccessDecision.DENY)
+                    .count();
+
+            kpi1Value.setText(myCard != null ? myCard.getStatus().name() : "Chưa có");
+            kpi2Value.setText(String.valueOf(todayAtt));
+            kpi3Value.setText(String.valueOf(totalAtt));
+            kpi4Value.setText(String.valueOf(deniedLogs));
+        }
+
+        // Update featured smart card
+        VirtualCard displayCard = adminScope
+                ? findFirstActiveCard(cards)
+                : findPreferredCard(cards, restrictedEmployeeId);
+        Employee displayEmp = displayCard != null
+                ? empMap.get(displayCard.getEmployeeId())
+                : (restrictedEmployeeId != null ? empMap.get(restrictedEmployeeId) : null);
+        featuredCard.setCard(displayEmp, displayCard, photoService);
+
+        // Combine latest activities
+        List<ActivityRow> rows = new ArrayList<>();
+        for (AttendanceRecord rec : allAtt) {
+            if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(rec.getEmployeeId()))) {
+                continue;
+            }
+            Employee emp = empMap.get(rec.getEmployeeId());
+            String who = (emp != null ? emp.getFullName() : rec.getEmployeeId()) + " (" + rec.getCardId() + ")";
+            rows.add(new ActivityRow(
+                    rec.getTimestamp(),
+                    "Chấm công",
+                    who,
+                    rec.getEventType().name(),
+                    "SUCCESS",
+                    rec.getSource() + (rec.getNote().isEmpty() ? "" : " · " + rec.getNote())));
+        }
+        for (AccessAttemptLog log : allLogs) {
+            if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(log.getEmployeeId()))) {
+                continue;
+            }
+            Employee emp = log.getEmployeeId() != null ? empMap.get(log.getEmployeeId()) : null;
+            String who = (emp != null ? emp.getFullName() : (log.getEmployeeId() != null ? log.getEmployeeId() : "-"))
+                    + " (" + log.getCardId() + ")";
+            rows.add(new ActivityRow(
+                    log.getAttemptTime(),
+                    "Ra vào cửa",
+                    who,
+                    log.getAreaId(),
+                    log.getDecision().name(),
+                    log.getReasonDetail()));
+        }
+        rows.sort(Comparator.comparing((ActivityRow r) -> r.time).reversed());
+
+        activityModel.setRowCount(0);
+        int limit = Math.min(25, rows.size());
+        for (int i = 0; i < limit; i++) {
+            ActivityRow r = rows.get(i);
+            activityModel.addRow(new Object[] {
+                    r.time.format(UiTheme.DATE_TIME_FMT),
+                    r.module,
+                    r.subject,
+                    r.event,
+                    r.outcome,
+                    r.detail
+            });
+        }
+    }
+
+    private static VirtualCard findFirstActiveCard(List<VirtualCard> cards) {
+        VirtualCard fallback = null;
+        for (VirtualCard c : cards) {
+            if (c.getStatus() == CardStatus.ACTIVE) {
+                return c;
+            }
+            if (fallback == null) {
+                fallback = c;
+            }
+        }
+        return fallback;
+    }
+
+    private static VirtualCard findPreferredCard(List<VirtualCard> cards, String empId) {
+        if (empId == null) {
+            return null;
+        }
+        VirtualCard locked = null;
+        VirtualCard revoked = null;
+        for (VirtualCard c : cards) {
+            if (!empId.equals(c.getEmployeeId())) {
+                continue;
+            }
+            if (c.getStatus() == CardStatus.ACTIVE) {
+                return c;
+            }
+            if (c.getStatus() == CardStatus.LOCKED && locked == null) {
+                locked = c;
+            } else if (revoked == null) {
+                revoked = c;
+            }
+        }
+        return locked != null ? locked : revoked;
+    }
+
+    private static final class ActivityRow {
+        final LocalDateTime time;
+        final String module;
+        final String subject;
+        final String event;
+        final String outcome;
+        final String detail;
+
+        ActivityRow(LocalDateTime time, String module, String subject, String event, String outcome, String detail) {
+            this.time = time;
+            this.module = module;
+            this.subject = subject;
+            this.event = event;
+            this.outcome = outcome;
+            this.detail = detail;
+        }
+    }
+}

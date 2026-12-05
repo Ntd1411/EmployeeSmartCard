@@ -46,28 +46,38 @@ public final class AccessPolicyPanel extends JPanel {
 
     public AccessPolicyPanel(ManageableAccessPolicyProvider policies, EmployeeProvider employees,
             Runnable afterChange, Mode mode) {
-        super(new BorderLayout(4, 4));
+        super(new BorderLayout(10, 10));
+        setBackground(UiTheme.APP_BG);
+        setBorder(javax.swing.BorderFactory.createEmptyBorder(10, 12, 10, 12));
         this.policies = policies;
         this.employees = employees;
         this.afterChange = afterChange;
-        add(new JLabel("Quản trị mô phỏng trên host — chính sách chưa được đồng bộ xuống thẻ."), BorderLayout.NORTH);
+        JLabel note = new JLabel("Chính sách truy cập lưu trên CSDL Host; các thay đổi áp dụng ngay cho lần quẹt thẻ tiếp theo.");
+        note.setForeground(UiTheme.TEXT_SECONDARY);
+        add(note, BorderLayout.NORTH);
         if (mode == Mode.RULES_ONLY) {
             add(rulesPanel(), BorderLayout.CENTER);
         } else if (mode == Mode.GRANTS_ONLY) {
             add(grantsPanel(), BorderLayout.CENTER);
         } else {
             JTabbedPane tabs = new JTabbedPane();
-            tabs.addTab("US01 · Quy tắc cố định", rulesPanel());
-            tabs.addTab("US02 · Quyền tạm thời", grantsPanel());
+            tabs.addTab("Quy tắc cố định", rulesPanel());
+            tabs.addTab("Quyền tạm thời", grantsPanel());
             add(tabs, BorderLayout.CENTER);
         }
         refreshData();
     }
     private JPanel rulesPanel() {
-        JPanel panel = new JPanel(new BorderLayout());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
+        card.add(UiTheme.createSectionHeader("Quy tắc truy cập theo phòng ban / chức vụ", null), BorderLayout.NORTH);
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.setOpaque(false);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        buttons.setOpaque(false);
         JButton add = new JButton("Tạo quy tắc");
+        UiTheme.stylePrimaryButton(add);
         JButton edit = new JButton("Sửa quy tắc");
+        UiTheme.styleSecondaryButton(edit);
         add.addActionListener(e -> editRule(null));
         edit.addActionListener(e -> {
             int row = ruleTable.getSelectedRow();
@@ -76,15 +86,26 @@ public final class AccessPolicyPanel extends JPanel {
         });
         buttons.add(add); buttons.add(edit);
         panel.add(buttons, BorderLayout.NORTH);
-        panel.add(new JScrollPane(ruleTable), BorderLayout.CENTER);
-        return panel;
+        UiTheme.styleTable(ruleTable);
+        JScrollPane sp = new JScrollPane(ruleTable);
+        sp.setBorder(javax.swing.BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        panel.add(sp, BorderLayout.CENTER);
+        card.add(panel, BorderLayout.CENTER);
+        return card;
     }
     private JPanel grantsPanel() {
-        JPanel panel = new JPanel(new BorderLayout());
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        JButton add = new JButton("Cấp quyền");
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
+        card.add(UiTheme.createSectionHeader("Cấp quyền truy cập khu vực có thời hạn", null), BorderLayout.NORTH);
+        JPanel panel = new JPanel(new BorderLayout(0, 8));
+        panel.setOpaque(false);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        buttons.setOpaque(false);
+        JButton add = new JButton("Cấp quyền tạm");
+        UiTheme.stylePrimaryButton(add);
         JButton edit = new JButton("Sửa quyền");
+        UiTheme.styleSecondaryButton(edit);
         JButton revoke = new JButton("Thu hồi quyền");
+        UiTheme.styleDangerButton(revoke);
         add.addActionListener(e -> editGrant(null));
         edit.addActionListener(e -> {
             TemporaryGrant g = selectedGrant();
@@ -104,9 +125,15 @@ public final class AccessPolicyPanel extends JPanel {
         });
         buttons.add(add); buttons.add(edit); buttons.add(revoke);
         panel.add(buttons, BorderLayout.NORTH);
-        panel.add(new JScrollPane(grantTable), BorderLayout.CENTER);
-        panel.add(new JLabel("Giờ địa phương; hiệu lực gồm cả thời điểm bắt đầu và kết thúc."), BorderLayout.SOUTH);
-        return panel;
+        UiTheme.styleTable(grantTable);
+        JScrollPane sp = new JScrollPane(grantTable);
+        sp.setBorder(javax.swing.BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        panel.add(sp, BorderLayout.CENTER);
+        JLabel hint = new JLabel("Giờ địa phương; hiệu lực gồm cả thời điểm bắt đầu và kết thúc.");
+        hint.setForeground(UiTheme.TEXT_SECONDARY);
+        panel.add(hint, BorderLayout.SOUTH);
+        card.add(panel, BorderLayout.CENTER);
+        return card;
     }
     private TemporaryGrant selectedGrant() {
         int row = grantTable.getSelectedRow();

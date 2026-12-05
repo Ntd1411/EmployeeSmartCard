@@ -16,6 +16,7 @@ import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -59,7 +60,7 @@ public final class EmployeeManagementPanel extends JPanel {
     private final JLabel detailStatusLabel = new JLabel("-");
     private final JLabel detailCardLabel = new JLabel("-");
     private final EmployeePhotoWidget photoWidget;
-    private final JLabel statusBanner = new JLabel("Quản lý hồ sơ nhân viên (US05).");
+    private final JLabel statusBanner = new JLabel("Quản lý hồ sơ nhân viên.");
 
     private boolean adminScope = false;
     private boolean refreshing = false;
@@ -78,8 +79,9 @@ public final class EmployeeManagementPanel extends JPanel {
                 ? new EmployeePhotoWidget(photoService, onGatewayActivity)
                 : null;
 
-        setLayout(new BorderLayout(8, 8));
-        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        setLayout(new BorderLayout(10, 10));
+        setBackground(UiTheme.APP_BG);
+        setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
         add(buildToolbar(), BorderLayout.NORTH);
         add(buildCenterArea(), BorderLayout.CENTER);
@@ -147,12 +149,23 @@ public final class EmployeeManagementPanel extends JPanel {
     }
 
     private JPanel buildToolbar() {
-        JPanel wrapper = new JPanel(new GridLayout(0, 1, 4, 4));
-        wrapper.setBorder(BorderFactory.createTitledBorder("US05 — Quản lý hồ sơ nhân viên"));
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        card.add(UiTheme.createSectionHeader(
+                "Quản lý hồ sơ nhân viên",
+                "Tìm kiếm, thêm mới, chỉnh sửa thông tin và quản lý trạng thái làm việc"), BorderLayout.NORTH);
 
-        JPanel searchRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        JPanel wrapper = new JPanel();
+        wrapper.setLayout(new BoxLayout(wrapper, BoxLayout.Y_AXIS));
+        wrapper.setOpaque(false);
+
+        UiTheme.styleField(searchField, 190);
+        UiTheme.styleField(statusFilterCombo, 160);
+
+        JPanel searchRow = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
+        searchRow.setOpaque(false);
         searchRow.add(new JLabel("Tìm kiếm:"));
         searchField.setToolTipText("Nhập mã NV, họ tên, phòng ban hoặc chức vụ");
+        searchField.putClientProperty("JTextField.placeholderText", "Mã NV, họ tên, phòng ban...");
         searchField.addActionListener(e -> refreshData());
         searchRow.add(searchField);
         searchRow.add(new JLabel("Trạng thái:"));
@@ -160,8 +173,10 @@ public final class EmployeeManagementPanel extends JPanel {
         searchRow.add(statusFilterCombo);
 
         JButton searchBtn = new JButton("Tìm kiếm");
+        UiTheme.stylePrimaryButton(searchBtn);
         searchBtn.addActionListener(e -> refreshData());
         JButton clearBtn = new JButton("Xóa lọc");
+        UiTheme.styleSecondaryButton(clearBtn);
         clearBtn.addActionListener(e -> {
             searchField.setText("");
             statusFilterCombo.setSelectedIndex(0);
@@ -170,7 +185,12 @@ public final class EmployeeManagementPanel extends JPanel {
         searchRow.add(searchBtn);
         searchRow.add(clearBtn);
 
-        JPanel actionRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 2));
+        JPanel actionRow = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
+        actionRow.setOpaque(false);
+        UiTheme.stylePrimaryButton(addBtn);
+        UiTheme.styleSecondaryButton(editBtn);
+        UiTheme.styleWarningButton(toggleActiveBtn);
+        UiTheme.styleDangerButton(deleteBtn);
         addBtn.addActionListener(e -> openEmployeeDialog(null));
         editBtn.addActionListener(e -> {
             Employee selected = getSelectedEmployee();
@@ -190,7 +210,8 @@ public final class EmployeeManagementPanel extends JPanel {
 
         wrapper.add(searchRow);
         wrapper.add(actionRow);
-        return wrapper;
+        card.add(wrapper, BorderLayout.CENTER);
+        return card;
     }
 
     private JSplitPane buildCenterArea() {
@@ -201,33 +222,44 @@ public final class EmployeeManagementPanel extends JPanel {
                 updateSelectedDetails();
             }
         });
+        JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        tableCard.add(UiTheme.createSectionHeader("Danh sách nhân viên", null), BorderLayout.NORTH);
         JScrollPane tableScroll = new JScrollPane(table);
-        tableScroll.setBorder(BorderFactory.createTitledBorder("Danh sách nhân viên"));
+        tableScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        tableCard.add(tableScroll, BorderLayout.CENTER);
 
-        JPanel rightPanel = new JPanel(new BorderLayout(8, 8));
+        JPanel rightPanel = new JPanel(new BorderLayout(10, 10));
+        rightPanel.setOpaque(false);
         rightPanel.setPreferredSize(new Dimension(380, 0));
 
-        JPanel infoCard = new JPanel(new GridBagLayout());
-        infoCard.setBorder(BorderFactory.createTitledBorder("Chi tiết hồ sơ nhân viên"));
+        JPanel infoCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
+        infoCard.add(UiTheme.createSectionHeader("Chi tiết hồ sơ nhân viên", null), BorderLayout.NORTH);
+        JPanel infoGrid = new JPanel(new GridBagLayout());
+        infoGrid.setOpaque(false);
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(4, 6, 4, 6);
         gbc.anchor = GridBagConstraints.WEST;
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        addDetailRow(infoCard, gbc, 0, "Mã nhân viên:", detailIdLabel);
-        addDetailRow(infoCard, gbc, 1, "Họ và tên:", detailNameLabel);
-        addDetailRow(infoCard, gbc, 2, "Phòng ban:", detailDeptLabel);
-        addDetailRow(infoCard, gbc, 3, "Chức vụ:", detailPosLabel);
-        addDetailRow(infoCard, gbc, 4, "Trạng thái:", detailStatusLabel);
-        addDetailRow(infoCard, gbc, 5, "Thẻ gắn kết:", detailCardLabel);
+        addDetailRow(infoGrid, gbc, 0, "Mã nhân viên:", detailIdLabel);
+        addDetailRow(infoGrid, gbc, 1, "Họ và tên:", detailNameLabel);
+        addDetailRow(infoGrid, gbc, 2, "Phòng ban:", detailDeptLabel);
+        addDetailRow(infoGrid, gbc, 3, "Chức vụ:", detailPosLabel);
+        addDetailRow(infoGrid, gbc, 4, "Trạng thái:", detailStatusLabel);
+        addDetailRow(infoGrid, gbc, 5, "Thẻ gắn kết:", detailCardLabel);
+        infoCard.add(infoGrid, BorderLayout.CENTER);
 
         rightPanel.add(infoCard, BorderLayout.NORTH);
         if (photoWidget != null) {
-            rightPanel.add(photoWidget, BorderLayout.CENTER);
+            JPanel photoCard = UiTheme.createCardPanel(new BorderLayout());
+            photoCard.add(photoWidget, BorderLayout.CENTER);
+            rightPanel.add(photoCard, BorderLayout.CENTER);
         }
 
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableScroll, rightPanel);
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableCard, rightPanel);
         split.setResizeWeight(0.62);
+        split.setOpaque(false);
+        split.setBorder(null);
         return split;
     }
 
