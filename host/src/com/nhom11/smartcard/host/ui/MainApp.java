@@ -180,7 +180,8 @@ public class MainApp {
             cardPhotoService = new CardPhotoService(
                     cardProvider, accountService::requireAdmin, apduGateway);
             cardIssuanceService = new CardIssuanceService(
-                    employeeProvider, cardProvider, securityRepository, cardPhotoService, accountService::requireAdmin);
+                    employeeProvider, cardProvider, securityRepository, cardPhotoService,
+                    apduGateway, accountService::requireAdmin);
             cardIssuanceService.ensureSeedSecurityProfiles("1234".toCharArray());
             cardPinService = new CardPinService(
                     cardProvider, securityRepository, employeeProvider, apduGateway, accountService::requireAdmin);
@@ -386,7 +387,7 @@ public class MainApp {
         JTextField portField = new JTextField("9025", 5);
         JPasswordField pinField = new JPasswordField("1234", 7);
 
-        JButton deployBtn = new JButton("Cài 5 thẻ lên jcsl");
+        JButton deployBtn = new JButton("Cài các thẻ lên jcsl");
         JButton connectBtn = new JButton("Kết nối jcsl");
         JButton verifyPinBtn = new JButton("Verify PIN");
         JButton readChipBtn = new JButton("Đọc trạng thái jcsl");
@@ -430,7 +431,7 @@ public class MainApp {
             verifyPinBtn.setEnabled(false);
             readChipBtn.setEnabled(false);
             disconnectBtn.setEnabled(false);
-            modeBadge.setText("Đang cài 5 thẻ lên jcsl...");
+            modeBadge.setText("Đang cài các thẻ lên jcsl...");
             modeBadge.setForeground(UiTheme.COLOR_NEUTRAL_FG);
 
             new SwingWorker<DeployOutcome, Void>() {
@@ -506,7 +507,7 @@ public class MainApp {
                         modeBadge.setForeground(UiTheme.COLOR_NEUTRAL_FG);
                         updateSimulatorTrace.run();
                         JOptionPane.showMessageDialog(frame, outcome.errorMessage,
-                                "Không cài được 5 thẻ lên jcsl", JOptionPane.ERROR_MESSAGE);
+                                "Không cài được các thẻ lên jcsl", JOptionPane.ERROR_MESSAGE);
                     }
                 }
             }.execute();

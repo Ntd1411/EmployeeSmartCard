@@ -279,6 +279,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         final long waitPresentMs = Math.min(Math.max(effectiveTimeout / 4L, 300L), 1000L);
         final byte[] pinCopy = toAsciiPinBytes(defaultPinChars);
         final List<VirtualCard> cardSnapshot = new ArrayList<>(cards);
+        final java.util.Set<String> deployedAids = new java.util.LinkedHashSet<>();
 
         ExecutorService executor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "jcsl-deploy");
@@ -387,12 +388,14 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                     loadMethod.invoke(deploySession, PACKAGE_AID_STR, capBytes);
                     for (VirtualCard vc : cardSnapshot) {
                         String instanceAidUri = "aid:" + formatAidHex(resolveAppletAid(vc.getCardId()));
-                        installMethod.invoke(
-                                deploySession,
-                                PACKAGE_AID_STR,
-                                APPLET_CLASS_AID_STR,
-                                instanceAidUri,
-                                new Object[0]);
+                        if (deployedAids.add(instanceAidUri)) {
+                            installMethod.invoke(
+                                    deploySession,
+                                    PACKAGE_AID_STR,
+                                    APPLET_CLASS_AID_STR,
+                                    instanceAidUri,
+                                    new Object[0]);
+                        }
                     }
                     closeMethod.invoke(deploySession);
                     Object deployResult = runMethod.invoke(deploySession, basicChannel);
@@ -484,7 +487,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                 zeroArray(pinCopy);
             }
             this.lastApduSummary = session.selectTrace;
-            return cardSnapshot.size();
+            return deployedAids.size();
         } catch (TimeoutException ex) {
             zeroArray(pinCopy);
             lastApduSummary = "Hết thời gian chờ cài 5 thẻ lên jcsl (" + trimmedHost + ":" + port + ").";
@@ -697,6 +700,183 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
     /** Clears the cached PIN for a single virtual card (or default single-card slot). */
     public synchronized void clearCachedPin(String cardId) {
         zeroArray(cachedPinsByCard.remove(pinCacheKey(cardId)));
+    }
+
+    /**
+     * Installs a new independent applet instance for a newly issued virtual card on the connected jcsl,
+     * configures its initial PIN, stores the AES-GCM employee profile and optional <= 16 KiB photo,
+     * then resets transient PIN validation state so the new card starts unverified.
+     */
+    public synchronized CardGatewayResult provisionNewCard(
+            String cardId,
+            char[] initialPinChars,
+            byte[] profileIv,
+            byte[] profileCiphertext,
+            byte[] optionalPhotoBytes) {
+        if (!isConnected()) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
+        }
+        if (cardId == null || cardId.isBlank()) {
+            return CardGatewayResult.failure(SW_WRONG_DATA, "Mã thẻ không được để trống.");
+        }
+        String normalizedCardId = cardId.trim().toUpperCase(Locale.ROOT);
+        byte[] targetAid = resolveAppletAid(normalizedCardId);
+        if (Arrays.equals(targetAid, APPLET_AID)) {
+            return CardGatewayResult.failure(SW_WRONG_DATA,
+                    "Để cài instance độc lập lên chip jcsl, mã thẻ cần có dạng CARD-001..CARD-255 (ví dụ CARD-006).");
+        }
+        if (initialPinChars == null || initialPinChars.length < 4 || initialPinChars.length > 8) {
+            return CardGatewayResult.failure(0x6700, "Độ dài PIN khởi tạo phải từ 4 đến 8 ký tự.");
+        }
+        if (profileIv == null || profileIv.length != 12
+                || profileCiphertext == null || profileCiphertext.length == 0) {
+            return CardGatewayResult.failure(0x6700, "Dữ liệu hồ sơ mã hóa AES (IV/ciphertext) không hợp lệ.");
+        }
+        byte[] profileBlob = new byte[profileIv.length + profileCiphertext.length];
+        if (profileBlob.length > ENC_PROFILE_MAX_SIZE) {
+            return CardGatewayResult.failure(0x6700,
+                    "Bản mã hồ sơ nhân viên (" + profileBlob.length + " byte) vượt giới hạn EEPROM "
+                            + ENC_PROFILE_MAX_SIZE + " byte trên chip.");
+        }
+        if (optionalPhotoBytes != null && optionalPhotoBytes.length > PhotoTransfer.MAX_SIZE) {
+            return CardGatewayResult.failure(0x6700,
+                    "Ảnh thẻ vượt giới hạn " + PhotoTransfer.MAX_SIZE + " byte.");
+        }
+
+        final Path propsPath = detectClientConfigProperties().orElse(null);
+        final Path amJarPath = detectAmServiceJar().orElse(null);
+        if (propsPath == null || amJarPath == null) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED,
+                    "Không tìm thấy client.config.properties hoặc amservice.jar trong thư mục Simulator.");
+        }
+
+        System.arraycopy(profileIv, 0, profileBlob, 0, profileIv.length);
+        System.arraycopy(profileCiphertext, 0, profileBlob, profileIv.length, profileCiphertext.length);
+        byte[] unblockPayload = new byte[1 + initialPinChars.length];
+        byte[] verifyPayload = new byte[initialPinChars.length];
+        unblockPayload[0] = (byte) initialPinChars.length;
+        for (int i = 0; i < initialPinChars.length; i++) {
+            byte b = (byte) (initialPinChars[i] & 0x7F);
+            unblockPayload[1 + i] = b;
+            verifyPayload[i] = b;
+        }
+
+        URLClassLoader amLoader = null;
+        ClassLoader prevContextLoader = Thread.currentThread().getContextClassLoader();
+        try {
+            ClassLoader parentLoader = ownedLoader != null ? ownedLoader : ApduSimulatorCardGateway.class.getClassLoader();
+            amLoader = new URLClassLoader(new URL[] { amJarPath.toUri().toURL() }, parentLoader);
+            Thread.currentThread().setContextClassLoader(amLoader);
+
+            Properties props = new Properties();
+            try (InputStream in = Files.newInputStream(propsPath)) {
+                props.load(in);
+            }
+
+            Object ams = createAmService(amLoader);
+            Class<?> amsInterface = Class.forName(AM_SERVICE_CLASS, true, amLoader);
+            amsInterface.getMethod("setProperties", Properties.class).invoke(ams, props);
+
+            Method openSessionMethod = amsInterface.getMethod("openSession", String.class);
+            Class<?> amSessionClass = Class.forName(AM_SESSION_CLASS, true, amLoader);
+            Method installMethod = amSessionClass.getMethod(
+                    "install", String.class, String.class, String.class, Object[].class);
+            Method uninstallMethod = amSessionClass.getMethod("uninstall", String[].class);
+            Method closeMethod = amSessionClass.getMethod("close");
+            Class<?> scriptableClass = Class.forName(SCRIPTABLE_CLASS, true, amLoader);
+            Method runMethod = scriptableClass.getMethod("run", Object.class);
+
+            String instanceAidUri = "aid:" + formatAidHex(targetAid);
+            if (isAidSelectable(channel, targetAid)) {
+                try {
+                    Object cleanup = openSessionMethod.invoke(ams, ISD_AID_STR);
+                    uninstallMethod.invoke(cleanup, (Object) new String[] { instanceAidUri });
+                    closeMethod.invoke(cleanup);
+                    runMethod.invoke(cleanup, channel);
+                } catch (Exception ignored) {
+                    // Proceed to install attempt; install status word check below catches failures.
+                }
+            }
+
+            Object installSession = openSessionMethod.invoke(ams, ISD_AID_STR);
+            installMethod.invoke(
+                    installSession,
+                    PACKAGE_AID_STR,
+                    APPLET_CLASS_AID_STR,
+                    instanceAidUri,
+                    new Object[0]);
+            closeMethod.invoke(installSession);
+            Object installRes = runMethod.invoke(installSession, channel);
+
+            // AMSession leaves ISD selected.
+            multiCardMode = true;
+            activeAid = null;
+            activeCardId = null;
+
+            int installFailSw = firstNonOkStatusWord(installRes);
+            if (installFailSw != SW_NO_ERROR) {
+                return CardGatewayResult.failure(installFailSw,
+                        "Không thể cài instance thẻ " + normalizedCardId + " (AID "
+                                + formatAidHex(targetAid) + ") lên chip jcsl (SW="
+                                + String.format("0x%04X", installFailSw) + ").");
+            }
+
+            ResponseAPDU selResp = channel.transmit(new CommandAPDU(0x00, 0xA4, 0x04, 0x00, targetAid, 256));
+            if (selResp.getSW() != SW_NO_ERROR) {
+                return CardGatewayResult.failure(selResp.getSW(),
+                        "Cài xong instance nhưng không SELECT được thẻ " + normalizedCardId + " (SW="
+                                + String.format("0x%04X", selResp.getSW()) + ").");
+            }
+            activeAid = targetAid.clone();
+            activeCardId = normalizedCardId;
+
+            ResponseAPDU pinSetResp = channel.transmit(
+                    new CommandAPDU(CLA_PROPRIETARY, INS_UNBLOCK_PIN, 0x00, 0x00, unblockPayload));
+            if (pinSetResp.getSW() != SW_NO_ERROR) {
+                return CardGatewayResult.failure(pinSetResp.getSW(),
+                        "Cài đặt PIN khởi tạo lên chip jcsl thất bại (" + describeStatusWord(pinSetResp.getSW()) + ").");
+            }
+
+            ResponseAPDU pinVerifyResp = channel.transmit(
+                    new CommandAPDU(CLA_PROPRIETARY, INS_VERIFY_PIN, 0x00, 0x00, verifyPayload));
+            if (pinVerifyResp.getSW() != SW_NO_ERROR) {
+                return CardGatewayResult.failure(pinVerifyResp.getSW(),
+                        "Xác thực PIN khởi tạo để ghi dữ liệu lên chip thất bại ("
+                                + describeStatusWord(pinVerifyResp.getSW()) + ").");
+            }
+
+            ResponseAPDU profResp = channel.transmit(
+                    new CommandAPDU(CLA_PROPRIETARY, INS_WRITE_ENC_PROFILE, 0x00, 0x00, profileBlob));
+            if (profResp.getSW() != SW_NO_ERROR) {
+                return CardGatewayResult.failure(profResp.getSW(),
+                        "Ghi hồ sơ AES lên thẻ mới thất bại (" + describeStatusWord(profResp.getSW()) + ").");
+            }
+
+            if (optionalPhotoBytes != null && optionalPhotoBytes.length > 0) {
+                PhotoTransfer.writePhoto(cmd -> channel.transmit(cmd), optionalPhotoBytes);
+            }
+
+            // Re-select to reset transient OwnerPIN validation so the new card starts unverified.
+            channel.transmit(new CommandAPDU(0x00, 0xA4, 0x04, 0x00, targetAid, 256));
+            clearCachedPin(normalizedCardId);
+
+            lastApduSummary = "PROVISION " + normalizedCardId + " (AID " + formatAidHex(targetAid) + ") -> SW=9000";
+            return CardGatewayResult.ok("Đã cài instance thẻ " + normalizedCardId + " (AID "
+                    + formatAidHex(targetAid) + "), PIN khởi tạo và hồ sơ AES lên chip jcsl (SW=0x9000).");
+        } catch (InvocationTargetException ex) {
+            Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED,
+                    "Lỗi cài thẻ mới lên jcsl: " + cause.getMessage());
+        } catch (Exception ex) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED,
+                    "Lỗi cài thẻ mới lên jcsl: " + ex.getMessage());
+        } finally {
+            Thread.currentThread().setContextClassLoader(prevContextLoader);
+            closeLoaderQuietly(amLoader);
+            Arrays.fill(profileBlob, (byte) 0);
+            Arrays.fill(unblockPayload, (byte) 0);
+            Arrays.fill(verifyPayload, (byte) 0);
+        }
     }
 
     public synchronized CardGatewayResult setCardStatus(CardStatus status) {
