@@ -401,6 +401,12 @@ public final class CardManagementPanel extends JPanel {
         photoPickRow.add(photoPathField);
         photoPickRow.add(browsePhotoBtn);
 
+        boolean chipConnected = simulatorGateway != null && simulatorGateway.isConnected();
+        JLabel modeHintLabel = new JLabel(chipConnected
+                ? "Chế độ jcsl: sẽ cài instance AID mới, PIN, hồ sơ AES và ảnh trực tiếp lên chip."
+                : "Chế độ Thẻ ảo nội bộ: chỉ lưu vào SQLite.");
+        modeHintLabel.setForeground(chipConnected ? UiTheme.COLOR_ALLOW_FG : UiTheme.COLOR_NEUTRAL_FG);
+
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
         form.add(new JLabel("Nhân viên sở hữu thẻ:"));
         form.add(empCombo);
@@ -413,8 +419,12 @@ public final class CardManagementPanel extends JPanel {
         form.add(new JLabel("Ảnh thẻ (≤ 16 KiB):"));
         form.add(photoPickRow);
 
+        JPanel dialogBody = new JPanel(new BorderLayout(0, 8));
+        dialogBody.add(modeHintLabel, BorderLayout.NORTH);
+        dialogBody.add(form, BorderLayout.CENTER);
+
         int choice = JOptionPane.showConfirmDialog(
-                this, form, "Cấp thẻ nhân viên mô phỏng mới (US07)",
+                this, dialogBody, "Cấp thẻ nhân viên mô phỏng mới (US07)",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (choice != JOptionPane.OK_OPTION) {
             return;
@@ -433,11 +443,18 @@ public final class CardManagementPanel extends JPanel {
                     cardIdField.getText(),
                     pin,
                     chosenPhoto[0]);
+            onGatewayActivity.run();
             refreshData();
             selectCardInTable(created.getCardId());
             onCardsChanged.run();
+            String chipNote = (simulatorGateway != null && simulatorGateway.isConnected())
+                    ? " (đã cài lên chip jcsl — AID "
+                            + ApduSimulatorCardGateway.formatAidHex(
+                                    ApduSimulatorCardGateway.resolveAppletAid(created.getCardId()))
+                            + ")"
+                    : "";
             UiTheme.setBanner(statusBanner, true,
-                    "Đã cấp thẻ ảo " + created.getCardId() + " cho nhân viên " + empOpt.employee.getFullName() + ".");
+                    "Đã cấp thẻ " + created.getCardId() + " cho nhân viên " + empOpt.employee.getFullName() + chipNote + ".");
         } catch (Exception ex) {
             UiTheme.setBanner(statusBanner, false, ex.getMessage());
         } finally {
