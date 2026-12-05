@@ -34,7 +34,7 @@ public final class AccessPolicyPanel extends JPanel {
     private final DefaultTableModel ruleModel = UiTheme.readOnlyTableModel(
             "Mã", "Khu vực", "Phòng ban", "Chức vụ", "Kết hợp", "Bật");
     private final DefaultTableModel grantModel = UiTheme.readOnlyTableModel(
-            "Mã", "Nhân viên", "Khu vực", "Bắt đầu", "Kết thúc", "Thu hồi", "Lý do");
+            "Mã", "Nhân viên", "Khu vực", "Loại", "Bắt đầu", "Kết thúc", "Thu hồi", "Lý do");
     private final JTable ruleTable = new JTable(ruleModel);
     private final JTable grantTable = new JTable(grantModel);
     private List<AccessRule> visibleRules;
@@ -98,14 +98,14 @@ public final class AccessPolicyPanel extends JPanel {
                     "Xác nhận", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
             try {
                 policies.saveGrant(new TemporaryGrant(g.getGrantId(), g.getEmployeeId(), g.getAreaId(),
-                        g.getStartTime(), g.getEndTime(), true, g.getReason()));
+                        g.getStartTime(), g.getEndTime(), true, g.getReason(), g.getEffect()));
                 changed();
             } catch (Exception ex) { showError(ex); }
         });
         buttons.add(add); buttons.add(edit); buttons.add(revoke);
         panel.add(buttons, BorderLayout.NORTH);
         panel.add(new JScrollPane(grantTable), BorderLayout.CENTER);
-        panel.add(new JLabel("Giờ địa phương; hiệu lực gồm cả thời điểm bắt đầu và kết thúc."), BorderLayout.SOUTH);
+        panel.add(new JLabel("Ưu tiên: Cấm tạm thời (DENY) > Quy tắc cố định (ALLOW) > Cấp tạm thời (ALLOW) > Mặc định DENY."), BorderLayout.SOUTH);
         return panel;
     }
     private TemporaryGrant selectedGrant() {
@@ -144,11 +144,13 @@ public final class AccessPolicyPanel extends JPanel {
         if (old != null && old.isRevoked()) { message("Quyền đã thu hồi không thể sửa; hãy cấp quyền mới."); return; }
         JComboBox<Employee> employee = new JComboBox<>(employees.findAll().toArray(Employee[]::new));
         JComboBox<Area> area = new JComboBox<>(policies.findAllAreas().toArray(Area[]::new));
+        JComboBox<TemporaryGrant.Effect> effect = new JComboBox<>(TemporaryGrant.Effect.values());
         JTextField start = new JTextField(old == null ? "" : old.getStartTime().toString().replace('T', ' '));
         JTextField end = new JTextField(old == null ? "" : old.getEndTime().toString().replace('T', ' '));
         JTextField reason = new JTextField(old == null ? "" : old.getReason());
         if (old != null) {
             selectArea(area, old.getAreaId());
+            effect.setSelectedItem(old.getEffect());
             for (int i = 0; i < employee.getItemCount(); i++) {
                 if (employee.getItemAt(i).getEmployeeId().equals(old.getEmployeeId())) employee.setSelectedIndex(i);
             }
@@ -156,10 +158,11 @@ public final class AccessPolicyPanel extends JPanel {
         JPanel form = new JPanel(new GridLayout(0, 2, 4, 4));
         addField(form, "Nhân viên", employee);
         addField(form, "Khu vực", area);
+        addField(form, "Loại (ALLOW = Cấp / DENY = Cấm)", effect);
         addField(form, "Bắt đầu (yyyy-MM-dd HH:mm[:ss])", start);
         addField(form, "Kết thúc (yyyy-MM-dd HH:mm[:ss])", end);
         addField(form, "Lý do", reason);
-        if (JOptionPane.showConfirmDialog(this, form, old == null ? "Cấp quyền" : "Sửa quyền",
+        if (JOptionPane.showConfirmDialog(this, form, old == null ? "Cấp/Cấm quyền tạm" : "Sửa quyền tạm",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
         try {
             Employee emp = (Employee) employee.getSelectedItem();
@@ -168,7 +171,8 @@ public final class AccessPolicyPanel extends JPanel {
             LocalDateTime from = LocalDateTime.parse(start.getText().trim().replace(' ', 'T'));
             LocalDateTime to = LocalDateTime.parse(end.getText().trim().replace(' ', 'T'));
             TemporaryGrant g = new TemporaryGrant(old == null ? newId("GRANT") : old.getGrantId(),
-                    emp.getEmployeeId(), a.getAreaId(), from, to, false, reason.getText().trim());
+                    emp.getEmployeeId(), a.getAreaId(), from, to, false, reason.getText().trim(),
+                    (TemporaryGrant.Effect) effect.getSelectedItem());
             policies.saveGrant(g);
             changed();
         } catch (Exception ex) { showError(ex); }
@@ -193,6 +197,7 @@ public final class AccessPolicyPanel extends JPanel {
                 r.getRuleId(), r.getAreaId(), r.getDepartment(), r.getPosition(), r.getMatchMode(), r.isEnabled()});
         grantModel.setRowCount(0);
         for (TemporaryGrant g : visibleGrants) grantModel.addRow(new Object[] {
-                g.getGrantId(), g.getEmployeeId(), g.getAreaId(), g.getStartTime(), g.getEndTime(), g.isRevoked(), g.getReason()});
+                g.getGrantId(), g.getEmployeeId(), g.getAreaId(), g.getEffect().name(),
+                g.getStartTime(), g.getEndTime(), g.isRevoked(), g.getReason()});
     }
 }

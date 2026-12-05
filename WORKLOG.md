@@ -78,6 +78,16 @@
 
 ---
 
+## [2026-12-05]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Nâng cấp US02 & `AccessControlService` theo mô hình **Explicit DENY > Explicit ALLOW > Default DENY** | ✅ Done | Thêm `TemporaryGrant.Effect` (`ALLOW`/`DENY`) và `AccessReasonCode.TEMPORARY_ACCESS_DENIED`; cập nhật `AccessControlService` xét `TEMPORARY_DENY` đang hiệu lực trước quy tắc cố định US01; bổ sung cột `effect` kèm auto-migration `ALTER TABLE` trong `SqliteDatabase`, cập nhật `SqliteAccessPolicyProvider`, `FileAccessPolicyProvider` và `AccessPolicyPanel` (cột `Loại` + dropdown `ALLOW`/`DENY`); mở rộng `AccessPolicyManagementTest` (32/32) & `SqliteDatabaseTest` (14/14), chạy đạt 14/14 bộ test (`AttendanceAndAccessTest` 28/28) và cập nhật `docs/huong-dan-us01-us02.md`. | 15m |
+
+**Tổng kết ngày:** Chuẩn hóa phân quyền ra vào theo mô hình Explicit DENY > Explicit ALLOW > Default DENY, cho phép cấm tạm thời ghi đè quyền cố định.
+
+---
+
 ## [YYYY-MM-DD]
 
 | Member | Task | Status | Output | Time |
@@ -154,6 +164,16 @@
 | Antigravity | Lưu và đọc hồ sơ nhân viên mã hóa AES-GCM trực tiếp trên chip `jcsl` (`INS 0x64`/`0x66`) | ✅ Done | Thêm `INS_WRITE_ENC_PROFILE` (`0x64`) & `INS_READ_ENC_PROFILE` (`0x66`) kèm buffer `250B` có cổng PIN vào `EmployeeCardApplet.java` và tái sinh `smartcard.cap` (0 lỗi); bổ sung `writeEncryptedProfile`/`readEncryptedProfile` trong `ApduSimulatorCardGateway`, nối `CardCryptoService` (`verifyCardSecurity` đọc từ chip `jcsl`, `syncCardProfileWithEmployee` ghi chip trước → SQLite sau, `pushProfileToChipIfConnected`) và tự đẩy hồ sơ khi bấm `Cài 5 thẻ lên jcsl` trong `MainApp`; kiểm thử 7 kịch bản end-to-end trên `jcsl` (`129 bytes`) cùng 5 bộ test Host đều đạt. | 20m |
 
 **Tổng kết ngày:** Hoàn thiện xử lý đổi PIN (`0x22`), mở khóa PIN (`0x24`) và lưu/đọc hồ sơ nhân viên mã hóa AES (`0x64`/`0x66`) thật trên chip `jcsl`, đồng bộ file CAP mới.
+
+---
+
+## [2026-12-05]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Nâng cấp US02 & `AccessControlService` theo mô hình **Explicit DENY > Explicit ALLOW > Default DENY** | ✅ Done | Thêm `TemporaryGrant.Effect` (`ALLOW`/`DENY`) và `AccessReasonCode.TEMPORARY_ACCESS_DENIED`; cập nhật `AccessControlService` xét `TEMPORARY_DENY` đang hiệu lực trước quy tắc cố định US01; bổ sung cột `effect` kèm auto-migration `ALTER TABLE` trong `SqliteDatabase`, cập nhật `SqliteAccessPolicyProvider`, `FileAccessPolicyProvider` và `AccessPolicyPanel` (cột `Loại` + dropdown `ALLOW`/`DENY`); mở rộng `AccessPolicyManagementTest` (32/32) & `SqliteDatabaseTest` (14/14), chạy đạt 14/14 bộ test (`AttendanceAndAccessTest` 28/28) và cập nhật `docs/huong-dan-us01-us02.md`. | 15m |
+
+**Tổng kết ngày:** Chuẩn hóa phân quyền ra vào theo mô hình Explicit DENY > Explicit ALLOW > Default DENY, cho phép cấm tạm thời ghi đè quyền cố định.
 
 ---
 

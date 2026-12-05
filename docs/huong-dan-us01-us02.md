@@ -5,7 +5,7 @@
 - Quy tắc và quyền tạm được quản lý **trên host**, áp dụng cho màn hình US12; nhân viên, thẻ và khu vực hiện vẫn là dữ liệu mẫu từ nhóm. Không dùng thông tin nhân viên thật.
 - Đây là quản trị mô phỏng trên host (đã được bảo vệ bởi phân quyền `ADMIN` của US04 ở cả giao diện lẫn `FileAccessPolicyProvider`); tuy nhiên file quyền không mã hóa (Base64 chỉ là mã hóa biểu diễn), giờ do máy host cung cấp, và chưa đồng bộ/kiểm chứng các chính sách xuống applet.
 - Ở chế độ jcsl hiện tại, gateway kiểm tra trạng thái/PIN của thẻ nhưng chỉ ghi bitmask ALLOW/DENY vào thông báo rồi trả eligible nếu APDU thành công. Quyết định chính sách của demo là ở host; không tuyên bố thẻ thực thi quyền. Chưa sửa hành vi gateway hoặc APDU trên nhánh này.
-- Thẻ khóa/thu hồi và các kiểm tra bảo mật đang bật được xét trước quyền. Quy tắc cố định được xét trước quyền tạm: quyền tạm hết hạn không vô hiệu hóa quyền cố định khác.
+- Thẻ khóa/thu hồi và các kiểm tra bảo mật đang bật được xét trước quyền. Thứ tự đánh giá quyền theo chuẩn **Explicit DENY > Explicit ALLOW > Default DENY**: quyền **Cấm tạm thời (`DENY`)** đang hiệu lực luôn ưu tiên cao nhất (ghi đè cả quy tắc cố định); tiếp đến là **Quy tắc cố định (`ALLOW`)**; tiếp đến là **Cấp tạm thời (`ALLOW`)**; không khớp quyền `ALLOW` nào thì mặc định **`DENY`**.
 
 ## Sử dụng và nghiệm thu thủ công
 

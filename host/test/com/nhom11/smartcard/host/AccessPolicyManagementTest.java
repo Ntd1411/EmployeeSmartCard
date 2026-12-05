@@ -87,6 +87,17 @@ public final class AccessPolicyManagementTest {
         catch (IllegalArgumentException expected) { check(true, "invalid interval rejected"); }
         reloaded.saveRule(new AccessRule("R1", "A", "Kỹ thuật", null, AccessRule.MatchMode.DEPARTMENT_OR_POSITION, true));
         allow(reloadedSvc, "C1", to.plusSeconds(1), AccessReasonCode.PERMANENT_ROLE_MATCH);
+        // Explicit temporary DENY overrides permanent ALLOW during [from, to], and restores permanent ALLOW after expiry/revoke
+        TemporaryGrant denyGrant = new TemporaryGrant("G-DENY", "E1", "A", from, to, false, "Tam dinh chi", TemporaryGrant.Effect.DENY);
+        reloaded.saveGrant(denyGrant);
+        deny(reloadedSvc, "C1", from, AccessReasonCode.TEMPORARY_ACCESS_DENIED);
+        deny(reloadedSvc, "C1", to, AccessReasonCode.TEMPORARY_ACCESS_DENIED);
+        allow(reloadedSvc, "C1", to.plusSeconds(1), AccessReasonCode.PERMANENT_ROLE_MATCH);
+        FileAccessPolicyProvider denyReloaded = new FileAccessPolicyProvider(file, employees, seed);
+        AccessControlService denyReloadedSvc = new AccessControlService(employees, cards, denyReloaded, new FileAccessLogRepository(), new VirtualStoreCardGateway(cards));
+        deny(denyReloadedSvc, "C1", from.plusMinutes(5), AccessReasonCode.TEMPORARY_ACCESS_DENIED);
+        denyReloaded.saveGrant(new TemporaryGrant("G-DENY", "E1", "A", from, to, true, "Da go cam", TemporaryGrant.Effect.DENY));
+        allow(denyReloadedSvc, "C1", from.plusMinutes(5), AccessReasonCode.PERMANENT_ROLE_MATCH);
         byte[] broken = "bad policy file\n".getBytes(StandardCharsets.UTF_8);
         Files.write(file, broken);
         try { new FileAccessPolicyProvider(file, employees, seed); throw new AssertionError("corrupt file accepted"); }

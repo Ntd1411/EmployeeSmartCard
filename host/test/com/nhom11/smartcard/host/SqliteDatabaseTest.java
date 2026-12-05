@@ -92,9 +92,12 @@ public final class SqliteDatabaseTest {
         policies.saveRule(new AccessRule("R-1", "AREA-LAB", "Ky thuat", null, AccessRule.MatchMode.DEPARTMENT_OR_POSITION, true));
         LocalDateTime t0 = LocalDateTime.of(2026, 11, 30, 8, 0);
         policies.saveGrant(new TemporaryGrant("G-1", "EMP002", "AREA-LAB", t0, t0.plusHours(4), false, "Ho tro"));
+        policies.saveGrant(new TemporaryGrant("G-DENY", "EMP001", "AREA-LAB", t0, t0.plusHours(2), false, "Cam tam", TemporaryGrant.Effect.DENY));
         SqliteAccessPolicyProvider policiesReload = new SqliteAccessPolicyProvider(db, employees, null, accounts::requireAdmin);
-        check(policiesReload.listRules().size() == 1 && policiesReload.listGrants().size() == 1,
+        check(policiesReload.listRules().size() == 1 && policiesReload.listGrants().size() == 2,
                 "rules & temporary grants persisted in SQLite");
+        check(policiesReload.findTemporaryGrants("EMP001", "AREA-LAB").get(0).getEffect() == TemporaryGrant.Effect.DENY,
+                "DENY effect persisted in SQLite");
 
         // 6. Attendance records (US10-11, US13) & Access logs (US12)
         SqliteAttendanceRepository attRepo = new SqliteAttendanceRepository(db);
