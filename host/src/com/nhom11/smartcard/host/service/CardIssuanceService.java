@@ -11,6 +11,8 @@ import com.nhom11.smartcard.host.model.SecurityOperation;
 import com.nhom11.smartcard.host.model.SecurityOutcome;
 import com.nhom11.smartcard.host.model.SecurityTestLog;
 import com.nhom11.smartcard.host.model.VirtualCard;
+import com.nhom11.smartcard.host.provider.ApduSimulatorCardGateway;
+import com.nhom11.smartcard.host.provider.CardGateway;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -41,6 +43,7 @@ public final class CardIssuanceService {
     private final SqliteVirtualCardProvider cardProvider;
     private final SqliteCardSecurityRepository securityRepository;
     private final CardPhotoService photoService;
+    private final ApduSimulatorCardGateway simulatorGateway;
     private final Runnable requireAdmin;
 
     public CardIssuanceService(
@@ -49,10 +52,21 @@ public final class CardIssuanceService {
             SqliteCardSecurityRepository securityRepository,
             CardPhotoService photoService,
             Runnable requireAdmin) {
+        this(employeeProvider, cardProvider, securityRepository, photoService, null, requireAdmin);
+    }
+
+    public CardIssuanceService(
+            EmployeeProvider employeeProvider,
+            SqliteVirtualCardProvider cardProvider,
+            SqliteCardSecurityRepository securityRepository,
+            CardPhotoService photoService,
+            ApduSimulatorCardGateway simulatorGateway,
+            Runnable requireAdmin) {
         this.employeeProvider = Objects.requireNonNull(employeeProvider, "employeeProvider");
         this.cardProvider = Objects.requireNonNull(cardProvider, "cardProvider");
         this.securityRepository = Objects.requireNonNull(securityRepository, "securityRepository");
         this.photoService = photoService;
+        this.simulatorGateway = simulatorGateway;
         this.requireAdmin = Objects.requireNonNull(requireAdmin, "requireAdmin");
     }
 
@@ -109,17 +123,38 @@ public final class CardIssuanceService {
             VirtualCard card = new VirtualCard(cardId, empId, CardStatus.ACTIVE, false, false, now);
             CardSecurityProfile profile = buildFreshSecurityProfile(cardId, employee, now, pinCopy, now);
 
+            boolean provisionedOnChip = false;
+            if (simulatorGateway != null && simulatorGateway.isConnected()) {
+                Base64.Decoder dec = Base64.getDecoder();
+                CardGateway.CardGatewayResult chipRes = simulatorGateway.provisionNewCard(
+                        cardId,
+                        pinCopy,
+                        dec.decode(profile.getProfileIvB64()),
+                        dec.decode(profile.getEncryptedProfileB64()),
+                        preparedPhoto);
+                if (!chipRes.isSuccess()) {
+                    throw new IllegalStateException("Không thể cấp thẻ mới lên chip jcsl: " + chipRes.getMessage());
+                }
+                provisionedOnChip = true;
+            }
+
             cardProvider.save(card);
             securityRepository.saveProfile(profile);
             if (preparedPhoto != null && photoService != null) {
                 photoService.savePreparedPhoto(cardId, preparedPhoto, null);
             }
 
+            String targetNote = provisionedOnChip
+                    ? " (đã cài instance AID "
+                            + ApduSimulatorCardGateway.formatAidHex(
+                                    ApduSimulatorCardGateway.resolveAppletAid(cardId))
+                            + " lên chip jcsl + SQLite)."
+                    : " (Thẻ ảo nội bộ / SQLite).";
             recordSecurityLog(
                     cardId,
                     SecurityOperation.ISSUE_CARD,
                     SecurityOutcome.SUCCESS,
-                    "Cấp thẻ ảo mới gắn nhân viên " + empId + " (" + employee.getFullName() + ").");
+                    "Cấp thẻ mới gắn nhân viên " + empId + " (" + employee.getFullName() + ")" + targetNote);
             return card;
         } finally {
             if (pinCopy != null) {
