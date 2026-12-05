@@ -40,7 +40,7 @@ public final class PinDialog {
         panel.add(pinField);
 
         int choice = JOptionPane.showConfirmDialog(
-                parent, panel, "Xác thực mã PIN thẻ (US08)", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+                parent, panel, "Xác thực mã PIN thẻ", JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (choice != JOptionPane.OK_OPTION) {
             return null;
         }
@@ -80,7 +80,7 @@ public final class PinDialog {
         panel.add(confirmField);
 
         int choice = JOptionPane.showConfirmDialog(
-                parent, panel, "Đổi mã PIN thẻ " + cardId + " (US08)",
+                parent, panel, "Đổi mã PIN thẻ " + cardId,
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
         if (choice != JOptionPane.OK_OPTION) {
             return null;

@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -43,7 +44,7 @@ public final class SecuritySimulationPanel extends JPanel {
 
     private final JComboBox<CardOption> cardCombo = new JComboBox<>();
     private final JPasswordField pinField = new JPasswordField(10);
-    private final JPanel adminToolsPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 4));
+    private final JPanel adminToolsPanel = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
 
     private final JLabel inspectionLabel = new JLabel("-");
     private final JLabel decryptedLabel = new JLabel("<html><i>Chưa giải mã — nhấn 'Xác minh AES & RSA' để kiểm tra.</i></html>");
@@ -65,8 +66,9 @@ public final class SecuritySimulationPanel extends JPanel {
         this.cryptoService = cryptoService;
         this.onSecurityStateChanged = onSecurityStateChanged;
 
-        setLayout(new BorderLayout(8, 8));
-        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        setLayout(new BorderLayout(10, 10));
+        setBackground(UiTheme.APP_BG);
+        setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
         add(buildControlPanel(), BorderLayout.NORTH);
         add(buildCenterArea(), BorderLayout.CENTER);
@@ -120,17 +122,27 @@ public final class SecuritySimulationPanel extends JPanel {
     }
 
     private JPanel buildControlPanel() {
-        JPanel wrapper = new JPanel(new GridLayout(0, 1, 4, 4));
-        wrapper.setBorder(BorderFactory.createTitledBorder("US09 — Mô phỏng bảo mật thẻ bằng AES-GCM và RSA-2048"));
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
+        card.add(UiTheme.createSectionHeader(
+                "Bảo mật thẻ bằng AES-GCM & RSA-2048",
+                "Xác minh toàn vẹn dữ liệu hồ sơ trên thẻ và mô phỏng các tình huống tấn công giả mạo"), BorderLayout.NORTH);
+
+        JPanel wrapper = new JPanel();
+        wrapper.setLayout(new BoxLayout(wrapper, BoxLayout.Y_AXIS));
+        wrapper.setOpaque(false);
+
+        UiTheme.styleField(cardCombo, 240);
+        UiTheme.styleField(pinField, 120);
 
         JPanel row1 = new JPanel(new GridBagLayout());
+        row1.setOpaque(false);
         GridBagConstraints gbc = new GridBagConstraints();
         gbc.insets = new Insets(4, 6, 4, 6);
         gbc.anchor = GridBagConstraints.WEST;
 
         gbc.gridx = 0;
         gbc.gridy = 0;
-        row1.add(new JLabel("Thẻ ảo:"), gbc);
+        row1.add(new JLabel("Thẻ nhân viên:"), gbc);
 
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
@@ -147,25 +159,30 @@ public final class SecuritySimulationPanel extends JPanel {
         row1.add(pinField, gbc);
 
         JButton verifyBtn = new JButton("Xác minh AES & RSA");
-        verifyBtn.setFont(verifyBtn.getFont().deriveFont(Font.BOLD));
+        UiTheme.stylePrimaryButton(verifyBtn);
         verifyBtn.addActionListener(e -> handleVerifyCrypto());
         gbc.gridx = 4;
         row1.add(verifyBtn, gbc);
 
         JButton syncBtn = new JButton("Đồng bộ / Khôi phục AES");
+        UiTheme.styleSuccessButton(syncBtn);
         syncBtn.setToolTipText("Mã hóa lại hồ sơ nhân viên hiện tại lên thẻ bằng khóa AES (cần PIN)");
         syncBtn.addActionListener(e -> handleSyncOrRestoreAes());
 
         JButton rsaForgeryBtn = new JButton("Thử giả mạo RSA (Clone)");
+        UiTheme.styleWarningButton(rsaForgeryBtn);
         rsaForgeryBtn.addActionListener(e -> handleRsaForgeryDemo());
 
         JButton aesTamperBtn = new JButton("Thử sửa 1 bit AES");
+        UiTheme.styleDangerButton(aesTamperBtn);
         aesTamperBtn.addActionListener(e -> handleAesTamperDemo());
 
         JButton swapAttackBtn = new JButton("Thử tráo bản mã thẻ khác");
+        UiTheme.styleDangerButton(swapAttackBtn);
         swapAttackBtn.addActionListener(e -> handleCrossCardSwapDemo());
 
-        adminToolsPanel.add(new JLabel("Kịch bản kiểm thử bảo mật (Admin):"));
+        adminToolsPanel.setOpaque(false);
+        adminToolsPanel.add(new JLabel("Kịch bản kiểm thử (Admin):"));
         adminToolsPanel.add(rsaForgeryBtn);
         adminToolsPanel.add(aesTamperBtn);
         adminToolsPanel.add(swapAttackBtn);
@@ -173,23 +190,47 @@ public final class SecuritySimulationPanel extends JPanel {
 
         wrapper.add(row1);
         wrapper.add(adminToolsPanel);
-        return wrapper;
+        card.add(wrapper, BorderLayout.CENTER);
+        return card;
     }
 
     private JSplitPane buildCenterArea() {
-        JPanel topDetails = new JPanel(new GridLayout(1, 2, 10, 0));
-        inspectionLabel.setBorder(BorderFactory.createTitledBorder("Thông số mật mã lưu trên thẻ & Host"));
-        decryptedLabel.setBorder(BorderFactory.createTitledBorder("Kết quả giải mã AES & Challenge-Response RSA"));
-        topDetails.add(inspectionLabel);
-        topDetails.add(decryptedLabel);
-        topDetails.setPreferredSize(new Dimension(900, 175));
+        JPanel topDetails = new JPanel(new GridLayout(1, 2, 12, 0));
+        topDetails.setOpaque(false);
+
+        JPanel inspCard = UiTheme.createCardPanel(new BorderLayout(0, 4));
+        inspCard.add(UiTheme.createSectionHeader("Thông số mật mã lưu trên thẻ & Host", null), BorderLayout.NORTH);
+        inspectionLabel.setVerticalAlignment(javax.swing.SwingConstants.TOP);
+        JScrollPane inspScroll = new JScrollPane(inspectionLabel);
+        inspScroll.setBorder(null);
+        inspScroll.setOpaque(false);
+        inspScroll.getViewport().setOpaque(false);
+        inspCard.add(inspScroll, BorderLayout.CENTER);
+
+        JPanel decCard = UiTheme.createCardPanel(new BorderLayout(0, 4));
+        decCard.add(UiTheme.createSectionHeader("Kết quả giải mã AES & Challenge-Response RSA", null), BorderLayout.NORTH);
+        decryptedLabel.setVerticalAlignment(javax.swing.SwingConstants.TOP);
+        JScrollPane decScroll = new JScrollPane(decryptedLabel);
+        decScroll.setBorder(null);
+        decScroll.setOpaque(false);
+        decScroll.getViewport().setOpaque(false);
+        decCard.add(decScroll, BorderLayout.CENTER);
+
+        topDetails.add(inspCard);
+        topDetails.add(decCard);
+        topDetails.setPreferredSize(new Dimension(900, 190));
 
         UiTheme.styleTable(logTable);
+        JPanel logCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        logCard.add(UiTheme.createSectionHeader("Nhật ký kiểm tra bảo mật AES/RSA & phát hiện giả mạo", null), BorderLayout.NORTH);
         JScrollPane logScroll = new JScrollPane(logTable);
-        logScroll.setBorder(BorderFactory.createTitledBorder("Nhật ký kiểm tra bảo mật AES/RSA & phát hiện giả mạo"));
+        logScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        logCard.add(logScroll, BorderLayout.CENTER);
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, topDetails, logScroll);
-        split.setResizeWeight(0.38);
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, topDetails, logCard);
+        split.setResizeWeight(0.40);
+        split.setOpaque(false);
+        split.setBorder(null);
         return split;
     }
 
@@ -212,7 +253,7 @@ public final class SecuritySimulationPanel extends JPanel {
                     : "<font color='#B91C1C'>Chưa xác minh / Không hợp lệ</font>";
             inspectionLabel.setText("<html>"
                     + "<b>Mã thẻ:</b> " + v.getCardId() + " (" + v.getCardStatus() + ")<br/>"
-                    + "<b>PIN (US08):</b> " + pinText + " · <b>AES/RSA (US09):</b> " + cryptoText + "<br/>"
+                    + "<b>PIN:</b> " + pinText + " · <b>AES/RSA:</b> " + cryptoText + "<br/>"
                     + "<b>RSA SHA-256 Fingerprint:</b> <code>" + v.getRsaFingerprint() + "</code><br/>"
                     + "<b>RSA Public Key:</b> <code>" + v.getRsaPublicKeyPreview() + "</code><br/>"
                     + "<b>AES-GCM IV:</b> <code>" + v.getProfileIvB64() + "</code><br/>"

@@ -7,10 +7,21 @@ import com.nhom11.smartcard.host.provider.VirtualCardProvider;
 import com.nhom11.smartcard.host.service.AccountService;
 import com.nhom11.smartcard.host.service.CardPhotoService;
 import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
 import java.awt.GridLayout;
+import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.util.Arrays;
+import java.util.Locale;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -31,16 +42,23 @@ public final class AccountPanel extends JPanel {
     private final CardPhotoService photoService;
     private final Runnable onSessionChanged;
 
+    private final JPanel actions = UiTheme.createCardPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 6));
     private final JLabel sessionLabel = new JLabel();
     private final DefaultTableModel model = UiTheme.readOnlyTableModel("Tài khoản", "Vai trò", "Mã nhân viên gắn kết");
     private final JTable table = new JTable(model);
     private final JScrollPane tableScroll = new JScrollPane(table);
+    private final JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
 
-    private final JPanel userProfileCard = new JPanel(new GridLayout(0, 1, 4, 6));
-    private final JLabel profileUserLabel = new JLabel();
-    private final JLabel profileEmployeeLabel = new JLabel();
-    private final JLabel profilePlaceholderLabel = new JLabel(
-            "Hồ sơ nhân viên cá nhân (US05 — thêm/sửa thông tin chi tiết) sẽ được tích hợp tại tab này.");
+    private final JPanel userProfileCard = UiTheme.createCardPanel(new BorderLayout(18, 10));
+    private final ProfileAvatarBadge profileAvatar = new ProfileAvatarBadge();
+    private final JLabel profileDisplayName = new JLabel("-");
+    private final ProfileRolePill profileRolePill = new ProfileRolePill();
+    private final JLabel profileUserValue = new JLabel("-");
+    private final JLabel profileEmployeeValue = new JLabel("-");
+    private final JLabel profileDeptPosValue = new JLabel("-");
+    private final JLabel profileStatusValue = new JLabel("-");
+    private final SmartCardVisualPanel ownCardVisual = new SmartCardVisualPanel();
+    private final JPanel ownCardWrap = new JPanel(new BorderLayout(0, 4));
 
     private final JPanel photoSection = new JPanel(new BorderLayout(6, 6));
     private final JPanel adminCardPickerRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
@@ -77,11 +95,19 @@ public final class AccountPanel extends JPanel {
         this.onSessionChanged = onSessionChanged;
         this.photoWidget = photoService != null ? new EmployeePhotoWidget(photoService, onGatewayActivity) : null;
 
-        setLayout(new BorderLayout(8, 8));
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        setLayout(new BorderLayout(12, 12));
+        setBackground(UiTheme.APP_BG);
+        setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
 
-        JPanel actions = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 4));
-        sessionLabel.setFont(sessionLabel.getFont().deriveFont(Font.BOLD));
+        sessionLabel.setFont(sessionLabel.getFont().deriveFont(Font.BOLD, 13f));
+        sessionLabel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 8));
+        UiTheme.stylePrimaryButton(setup);
+        UiTheme.stylePrimaryButton(login);
+        UiTheme.styleSecondaryButton(changePass);
+        UiTheme.styleSecondaryButton(logout);
+        UiTheme.stylePrimaryButton(add);
+        UiTheme.styleSecondaryButton(edit);
+        UiTheme.styleDangerButton(delete);
         actions.add(sessionLabel);
         actions.add(setup);
         actions.add(login);
@@ -91,16 +117,54 @@ public final class AccountPanel extends JPanel {
         actions.add(edit);
         actions.add(delete);
 
-        userProfileCard.setBorder(BorderFactory.createTitledBorder("Thông tin tài khoản & Hồ sơ nhân viên"));
-        userProfileCard.add(profileUserLabel);
-        userProfileCard.add(profileEmployeeLabel);
-        userProfileCard.add(profilePlaceholderLabel);
+        JPanel leftProfile = new JPanel(new BorderLayout(0, 14));
+        leftProfile.setOpaque(false);
+
+        JPanel heroRow = new JPanel(new BorderLayout(14, 0));
+        heroRow.setOpaque(false);
+        heroRow.add(profileAvatar, BorderLayout.WEST);
+
+        JPanel heroText = new JPanel(new GridLayout(2, 1, 0, 4));
+        heroText.setOpaque(false);
+        profileDisplayName.setFont(profileDisplayName.getFont().deriveFont(Font.BOLD, 17f));
+        profileDisplayName.setForeground(UiTheme.TEXT_PRIMARY);
+        JPanel pillWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        pillWrap.setOpaque(false);
+        pillWrap.add(profileRolePill);
+        heroText.add(profileDisplayName);
+        heroText.add(pillWrap);
+        heroRow.add(heroText, BorderLayout.CENTER);
+
+        JPanel detailsGrid = new JPanel(new GridBagLayout());
+        detailsGrid.setOpaque(false);
+        addDetailRow(detailsGrid, 0, "Tên tài khoản:", profileUserValue);
+        addDetailRow(detailsGrid, 1, "Nhân viên gắn kết:", profileEmployeeValue);
+        addDetailRow(detailsGrid, 2, "Phòng ban & Chức vụ:", profileDeptPosValue);
+        addDetailRow(detailsGrid, 3, "Trạng thái hồ sơ:", profileStatusValue);
+
+        leftProfile.add(heroRow, BorderLayout.NORTH);
+        leftProfile.add(detailsGrid, BorderLayout.CENTER);
+
+        ownCardWrap.setOpaque(false);
+        ownCardWrap.add(UiTheme.createCardPreviewHeader("Thẻ nhân viên của tôi", ownCardVisual), BorderLayout.NORTH);
+        ownCardWrap.add(ownCardVisual, BorderLayout.CENTER);
+
+        userProfileCard.add(leftProfile, BorderLayout.CENTER);
+        userProfileCard.add(ownCardWrap, BorderLayout.EAST);
 
         UiTheme.styleTable(table);
-        tableScroll.setBorder(BorderFactory.createTitledBorder("Danh sách tài khoản hệ thống (chỉ Quản trị viên)"));
+        tableScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        tableCard.add(UiTheme.createSectionHeader(
+                "Danh sách tài khoản hệ thống",
+                "Quản lý phân quyền ADMIN / USER và mã nhân viên gắn kết"), BorderLayout.NORTH);
+        tableCard.add(tableScroll, BorderLayout.CENTER);
 
         if (photoWidget != null) {
-            adminCardPickerRow.add(new JLabel("Chọn thẻ để xem / nạp ảnh:"));
+            photoSection.setOpaque(false);
+            adminCardPickerRow.setOpaque(false);
+            JLabel pickerLbl = new JLabel("Chọn thẻ để xem / nạp ảnh:");
+            pickerLbl.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
+            adminCardPickerRow.add(pickerLbl);
             adminCardCombo.addActionListener(e -> {
                 if (accounts.isAdmin()) {
                     CardPhotoOption opt = (CardPhotoOption) adminCardCombo.getSelectedItem();
@@ -108,13 +172,17 @@ public final class AccountPanel extends JPanel {
                 }
             });
             adminCardPickerRow.add(adminCardCombo);
-            photoSection.add(adminCardPickerRow, BorderLayout.NORTH);
-            photoSection.add(photoWidget, BorderLayout.CENTER);
+            JPanel photoCard = UiTheme.createCardPanel(new BorderLayout(6, 6));
+            UiTheme.styleField(adminCardCombo, 260);
+            photoCard.add(adminCardPickerRow, BorderLayout.NORTH);
+            photoCard.add(photoWidget, BorderLayout.CENTER);
+            photoSection.add(photoCard, BorderLayout.CENTER);
         }
 
-        JPanel center = new JPanel(new BorderLayout(8, 8));
+        JPanel center = new JPanel(new BorderLayout(10, 10));
+        center.setOpaque(false);
         center.add(userProfileCard, BorderLayout.NORTH);
-        center.add(tableScroll, BorderLayout.CENTER);
+        center.add(tableCard, BorderLayout.CENTER);
         if (photoWidget != null) {
             center.add(photoSection, BorderLayout.SOUTH);
         }
@@ -173,13 +241,32 @@ public final class AccountPanel extends JPanel {
 
         userProfileCard.setVisible(user != null && !admin);
         if (user != null && !admin) {
-            profileUserLabel.setText("Tài khoản: " + user + "  |  Vai trò: USER");
             String empId = accounts.currentEmployeeId();
-            profileEmployeeLabel.setText("Nhân viên gắn kết: " + formatEmployee(empId));
-            profilePlaceholderLabel.setText(formatEmployeeDetails(empId));
+            Employee linkedEmp = (employees != null && empId != null && !empId.isBlank())
+                    ? employees.findById(empId).orElse(null)
+                    : null;
+            String displayName = linkedEmp != null ? linkedEmp.getFullName() : user;
+            profileDisplayName.setText(displayName);
+            profileAvatar.update(displayName);
+            profileRolePill.update(linkedEmp != null ? linkedEmp.getEmployeeId() : "USER");
+            profileUserValue.setText(user);
+            profileEmployeeValue.setText(formatEmployee(empId));
+            profileDeptPosValue.setText(linkedEmp != null
+                    ? linkedEmp.getDepartment() + " · " + linkedEmp.getPosition()
+                    : "Chưa có thông tin phòng ban / chức vụ");
+            profileStatusValue.setText(linkedEmp != null
+                    ? (linkedEmp.isActive() ? "Đang làm việc" : "Ngừng làm việc")
+                    : "Chưa đồng bộ hồ sơ");
+            profileStatusValue.setForeground(linkedEmp != null && linkedEmp.isActive()
+                    ? UiTheme.COLOR_ALLOW_FG
+                    : UiTheme.TEXT_SECONDARY);
+
+            VirtualCard ownCard = findCardForEmployee(empId);
+            ownCardWrap.setVisible(cards != null);
+            ownCardVisual.setCard(linkedEmp, ownCard, photoService);
         }
 
-        tableScroll.setVisible(admin);
+        tableCard.setVisible(admin);
         model.setRowCount(0);
         if (admin) {
             for (String entry : accounts.listUsers()) {
@@ -189,6 +276,9 @@ public final class AccountPanel extends JPanel {
             }
         }
         refreshPhotoSection(user, admin);
+        sessionLabel.invalidate();
+        actions.revalidate();
+        actions.repaint();
         revalidate();
         repaint();
     }
@@ -246,14 +336,47 @@ public final class AccountPanel extends JPanel {
         return empId;
     }
 
+    private VirtualCard findCardForEmployee(String empId) {
+        if (cards == null || empId == null || empId.isBlank()) {
+            return null;
+        }
+        for (VirtualCard vc : cards.findAll()) {
+            if (empId.equals(vc.getEmployeeId())) {
+                return vc;
+            }
+        }
+        return null;
+    }
+
+    private static void addDetailRow(JPanel panel, int row, String labelText, JLabel valueLabel) {
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.gridy = row;
+        gbc.insets = new Insets(4, 0, 4, 14);
+        gbc.anchor = GridBagConstraints.WEST;
+
+        gbc.gridx = 0;
+        gbc.weightx = 0.0;
+        JLabel key = new JLabel(labelText);
+        key.setFont(key.getFont().deriveFont(Font.BOLD, 12.5f));
+        key.setForeground(UiTheme.TEXT_SECONDARY);
+        panel.add(key, gbc);
+
+        gbc.gridx = 1;
+        gbc.weightx = 1.0;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        valueLabel.setFont(valueLabel.getFont().deriveFont(Font.BOLD, 13f));
+        valueLabel.setForeground(UiTheme.TEXT_PRIMARY);
+        panel.add(valueLabel, gbc);
+    }
+
     private String formatEmployeeDetails(String empId) {
         if (empId == null || empId.isBlank() || employees == null) {
-            return "Hồ sơ nhân viên (US05): Chưa có thông tin hồ sơ chi tiết.";
+            return "Chưa có thông tin hồ sơ chi tiết.";
         }
         return employees.findById(empId)
-                .map(e -> "Hồ sơ nhân viên (US05): Chức vụ: " + e.getPosition()
+                .map(e -> "Chức vụ: " + e.getPosition()
                         + "  |  Trạng thái: " + (e.isActive() ? "Đang làm việc" : "Ngừng làm việc"))
-                .orElse("Hồ sơ nhân viên (US05): Không tìm thấy hồ sơ cho mã " + empId + ".");
+                .orElse("Không tìm thấy hồ sơ cho mã " + empId + ".");
     }
 
     private void credentials(boolean isSetup) {
@@ -457,6 +580,93 @@ public final class AccountPanel extends JPanel {
         @Override
         public String toString() {
             return label;
+        }
+    }
+
+    private static final class ProfileAvatarBadge extends JPanel {
+        private String initials = "NV";
+
+        ProfileAvatarBadge() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(52, 52));
+        }
+
+        void update(String name) {
+            String clean = name == null ? "" : name.trim();
+            if (clean.isEmpty()) {
+                initials = "NV";
+            } else {
+                String[] parts = clean.split("\\s+");
+                if (parts.length == 1) {
+                    initials = parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase(Locale.ROOT);
+                } else {
+                    initials = (parts[0].substring(0, 1) + parts[parts.length - 1].substring(0, 1))
+                            .toUpperCase(Locale.ROOT);
+                }
+            }
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+            g2.setPaint(new GradientPaint(0, 0, new Color(13, 148, 136), 50, 50, new Color(37, 99, 235)));
+            g2.fillOval(1, 1, 48, 48);
+            g2.setColor(new Color(147, 197, 253, 140));
+            g2.drawOval(1, 1, 48, 48);
+
+            g2.setColor(Color.WHITE);
+            Font f = (getFont() != null ? getFont() : UiTheme.resolveCrispFont(16)).deriveFont(Font.BOLD, 17f);
+            g2.setFont(f);
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(initials, 25 - fm.stringWidth(initials) / 2, 25 + (fm.getAscent() - fm.getDescent()) / 2);
+            g2.dispose();
+        }
+    }
+
+    private static final class ProfileRolePill extends JPanel {
+        private String text = "Nhân viên";
+
+        ProfileRolePill() {
+            setOpaque(false);
+            updateSize();
+        }
+
+        void update(String code) {
+            String suffix = (code != null && !code.isBlank()) ? " · " + code : "";
+            this.text = "Nhân viên" + suffix;
+            updateSize();
+            revalidate();
+            repaint();
+        }
+
+        private void updateSize() {
+            Font f = UiTheme.resolveCrispFont(11).deriveFont(Font.BOLD);
+            FontMetrics fm = getFontMetrics(f);
+            setPreferredSize(new Dimension(Math.max(88, fm.stringWidth(text) + 18), 22));
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+            int w = getWidth();
+            int h = getHeight();
+            g2.setColor(UiTheme.COLOR_INFO_BG);
+            g2.fillRoundRect(0, 0, w - 1, h - 1, h - 1, h - 1);
+            g2.setColor(new Color(147, 197, 253));
+            g2.drawRoundRect(0, 0, w - 1, h - 1, h - 1, h - 1);
+
+            g2.setColor(UiTheme.COLOR_INFO_FG);
+            g2.setFont((getFont() != null ? getFont() : UiTheme.resolveCrispFont(11)).deriveFont(Font.BOLD, 11f));
+            FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(text, 9, (h + fm.getAscent() - fm.getDescent()) / 2);
+            g2.dispose();
         }
     }
 }

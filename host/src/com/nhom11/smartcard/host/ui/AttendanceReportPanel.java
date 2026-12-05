@@ -8,9 +8,10 @@ import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import com.nhom11.smartcard.host.service.AttendanceReportService;
 import com.nhom11.smartcard.host.service.AttendanceReportService.AttendanceReportRow;
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
-import java.awt.GridLayout;
+import javax.swing.BoxLayout;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,7 +29,6 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -54,7 +54,7 @@ public final class AttendanceReportPanel extends JPanel {
     private final JButton filterBtn = new JButton("Xem / Lọc");
     private final JButton exportCsvBtn = new JButton("Xuất báo cáo CSV");
 
-    private final JTabbedPane reportTabs = new JTabbedPane();
+    private final AnimatedPillTabbedPane reportTabs = new AnimatedPillTabbedPane();
     private final DefaultTableModel historyModel = UiTheme.readOnlyTableModel(
             "Mã bản ghi", "Mã NV", "Họ tên", "Phòng ban", "Chức vụ",
             "Mã thẻ", "Loại", "Thời điểm", "Nguồn", "Ghi chú");
@@ -79,8 +79,9 @@ public final class AttendanceReportPanel extends JPanel {
         this.employeeProvider = employeeProvider;
         this.reportService = reportService;
 
-        setLayout(new BorderLayout(8, 8));
-        setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+        setLayout(new BorderLayout(10, 10));
+        setBackground(UiTheme.APP_BG);
+        setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
         LocalDate today = LocalDate.now();
         fromDateField.setText(today.minusDays(7).format(UiTheme.DATE_FMT));
@@ -147,10 +148,23 @@ public final class AttendanceReportPanel extends JPanel {
     }
 
     private JPanel buildFilterPanel() {
-        JPanel wrapper = new JPanel(new GridLayout(0, 1, 4, 4));
-        wrapper.setBorder(BorderFactory.createTitledBorder("US06 — Xem lịch sử chấm công & Xuất báo cáo CSV"));
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        card.add(UiTheme.createSectionHeader(
+                "Lịch sử chấm công & Xuất báo cáo CSV",
+                "Lọc theo nhân viên, phòng ban, loại sự kiện và xuất báo cáo chuẩn UTF-8"), BorderLayout.NORTH);
 
-        JPanel row1 = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        JPanel wrapper = new JPanel();
+        wrapper.setLayout(new BoxLayout(wrapper, BoxLayout.Y_AXIS));
+        wrapper.setOpaque(false);
+
+        UiTheme.styleField(employeeCombo, 190);
+        UiTheme.styleField(departmentCombo, 160);
+        UiTheme.styleField(eventTypeCombo, 155);
+        UiTheme.styleField(fromDateField, 108);
+        UiTheme.styleField(toDateField, 108);
+
+        JPanel row1 = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
+        row1.setOpaque(false);
         row1.add(new JLabel("Nhân viên:"));
         row1.add(employeeCombo);
         row1.add(departmentLabel);
@@ -158,12 +172,17 @@ public final class AttendanceReportPanel extends JPanel {
         row1.add(new JLabel("Loại:"));
         row1.add(eventTypeCombo);
 
-        JPanel row2 = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
-        row2.add(new JLabel("Từ ngày (yyyy-MM-dd):"));
+        JPanel row2 = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
+        row2.setOpaque(false);
+        row2.add(new JLabel("Từ ngày:"));
         row2.add(fromDateField);
-        row2.add(new JLabel("Đến ngày (yyyy-MM-dd):"));
+        row2.add(new JLabel("Đến ngày:"));
         row2.add(toDateField);
 
+        UiTheme.stylePrimaryButton(filterBtn);
+        filterBtn.setPreferredSize(new Dimension(112, 34));
+        UiTheme.styleSuccessButton(exportCsvBtn);
+        exportCsvBtn.setPreferredSize(new Dimension(156, 34));
         filterBtn.addActionListener(e -> applyFilters());
         exportCsvBtn.addActionListener(e -> exportActiveTabCsv());
         row2.add(filterBtn);
@@ -171,10 +190,12 @@ public final class AttendanceReportPanel extends JPanel {
 
         wrapper.add(row1);
         wrapper.add(row2);
-        return wrapper;
+        card.add(wrapper, BorderLayout.CENTER);
+        return card;
     }
 
-    private JTabbedPane buildReportTabs() {
+    private JPanel buildReportTabs() {
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
         JTable historyTable = new JTable(historyModel);
         UiTheme.styleTable(historyTable);
         reportTabs.addTab("Lịch sử chấm công", new JScrollPane(historyTable));
@@ -187,7 +208,8 @@ public final class AttendanceReportPanel extends JPanel {
         UiTheme.styleTable(statsTable);
         reportTabs.addTab("Tổng hợp giờ làm", new JScrollPane(statsTable));
 
-        return reportTabs;
+        card.add(reportTabs, BorderLayout.CENTER);
+        return card;
     }
 
     private boolean applyFilters() {
