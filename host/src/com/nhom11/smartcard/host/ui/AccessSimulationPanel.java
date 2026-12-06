@@ -301,48 +301,14 @@ public class AccessSimulationPanel extends JPanel {
         gbc.fill = GridBagConstraints.HORIZONTAL;
         form.add(timeRow, gbc);
 
-        // Row 2: Quick card state controls (left) + flush-right apply button
-        gbc.gridx = 0;
-        gbc.gridy = 2;
-        gbc.weightx = 0.0;
-        gbc.fill = GridBagConstraints.NONE;
-        form.add(quickControlLabel, gbc);
-
-        quickPanel.setOpaque(false);
-        JPanel leftQuick = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
-        leftQuick.setOpaque(false);
-        quickStatusCombo.setPreferredSize(new Dimension(105, 34));
-        quickPinBox.setOpaque(false);
-        quickPinBox.setEnabled(false);
-        quickPinBox.setToolTipText("Trạng thái PIN được quản lý thực qua mục Thẻ & PIN");
-        quickCryptoBox.setOpaque(false);
-        quickCryptoBox.setEnabled(false);
-        quickCryptoBox.setToolTipText("Trạng thái AES/RSA được xác minh qua mục Bảo mật");
-        leftQuick.add(quickStatusCombo);
-        leftQuick.add(quickPinBox);
-        leftQuick.add(quickCryptoBox);
-
-        JButton applyCardBtn = new JButton("Áp dụng trạng thái");
-        UiTheme.styleSecondaryButton(applyCardBtn);
-        applyCardBtn.setPreferredSize(new Dimension(applyCardBtn.getPreferredSize().width, 34));
-        applyCardBtn.addActionListener(e -> applyQuickCardControls());
-
-        quickPanel.add(leftQuick, BorderLayout.CENTER);
-        quickPanel.add(applyCardBtn, BorderLayout.EAST);
-
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        form.add(quickPanel, gbc);
-
-        // Row 3: Full-width primary CTA aligned with rows above
+        // Row 2: Full-width primary CTA aligned with rows above (card lifecycle lives in Quản lý Thẻ & PIN)
         JButton evaluateBtn = new JButton("QUẸT THẺ KIỂM TRA RA VÀO");
         UiTheme.stylePrimaryButton(evaluateBtn);
         evaluateBtn.setPreferredSize(new Dimension(240, 40));
         evaluateBtn.addActionListener(e -> runEvaluation());
 
         gbc.gridx = 1;
-        gbc.gridy = 3;
+        gbc.gridy = 2;
         gbc.weightx = 1.0;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.insets = new Insets(10, 4, 4, 8);

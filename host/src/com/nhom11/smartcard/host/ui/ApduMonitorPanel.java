@@ -30,6 +30,7 @@ public final class ApduMonitorPanel extends JPanel {
     private final JTable table = new JTable(model);
     private final JLabel countLabel = new JLabel("0 lệnh");
     private final Runnable onClear;
+    private String lastSystemKey = "";
 
     public ApduMonitorPanel(Runnable onClear) {
         this.onClear = onClear;
@@ -75,12 +76,40 @@ public final class ApduMonitorPanel extends JPanel {
 
         table.getColumnModel().getColumn(4).setCellRenderer(new SwBadgeRenderer());
 
-        JScrollPane scroll = new JScrollPane(table);
-        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        JScrollPane scroll = UiTheme.createTableScrollPane(table, 10);
 
         card.add(top, BorderLayout.NORTH);
         card.add(scroll, BorderLayout.CENTER);
         add(card, BorderLayout.CENTER);
+    }
+
+    /** Appends a system/connection status event (e.g. JCSL probe/fallback) into the unified monitor. */
+    public void appendSystemEvent(String source, String message, String statusBadge) {
+        if (message == null || message.isBlank()) {
+            return;
+        }
+        String key = source + "|" + message + "|" + statusBadge;
+        if (key.equals(lastSystemKey)) {
+            return;
+        }
+        lastSystemKey = key;
+        while (model.getRowCount() >= MAX_ROWS) {
+            model.removeRow(0);
+        }
+        String ts = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"));
+        model.addRow(new Object[] {
+                ts,
+                source == null ? "HOST" : source,
+                message,
+                "-",
+                statusBadge == null ? "INFO" : statusBadge,
+                "-"
+        });
+        countLabel.setText(model.getRowCount() + " dòng");
+        int last = model.getRowCount() - 1;
+        if (last >= 0) {
+            table.scrollRectToVisible(table.getCellRect(last, 0, true));
+        }
     }
 
     /** Appends a single APDU exchange entry and scrolls to the newest row. */
@@ -109,7 +138,8 @@ public final class ApduMonitorPanel extends JPanel {
     /** Clears displayed APDU rows. */
     public void clear() {
         model.setRowCount(0);
-        countLabel.setText("0 lệnh");
+        lastSystemKey = "";
+        countLabel.setText("0 dòng");
         if (onClear != null) {
             onClear.run();
         }
@@ -140,9 +170,15 @@ public final class ApduMonitorPanel extends JPanel {
             String sw = value == null ? "" : value.toString();
             lbl.setFont(new Font(Font.MONOSPACED, Font.BOLD, 12));
             if (!isSelected) {
-                if ("0x9000".equalsIgnoreCase(sw)) {
+                if ("0x9000".equalsIgnoreCase(sw) || "ONLINE".equalsIgnoreCase(sw)) {
                     lbl.setBackground(UiTheme.COLOR_ALLOW_BG);
                     lbl.setForeground(UiTheme.COLOR_ALLOW_FG);
+                } else if ("VIRTUAL".equalsIgnoreCase(sw) || "INFO".equalsIgnoreCase(sw)) {
+                    lbl.setBackground(UiTheme.COLOR_INFO_BG);
+                    lbl.setForeground(UiTheme.COLOR_INFO_FG);
+                } else if ("OFFLINE".equalsIgnoreCase(sw)) {
+                    lbl.setBackground(UiTheme.COLOR_WARN_BG);
+                    lbl.setForeground(UiTheme.COLOR_WARN_FG);
                 } else {
                     lbl.setBackground(UiTheme.COLOR_DENY_BG);
                     lbl.setForeground(UiTheme.COLOR_DENY_FG);

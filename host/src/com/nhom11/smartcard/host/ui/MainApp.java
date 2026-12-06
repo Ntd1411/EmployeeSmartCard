@@ -270,51 +270,18 @@ public class MainApp {
         modeBadge.setFont(modeBadge.getFont().deriveFont(Font.BOLD, 12.5f));
         modeBadge.setForeground(UiTheme.COLOR_NEUTRAL_FG);
 
-        javax.swing.JTextArea apduTraceArea = new javax.swing.JTextArea(12, 80);
-        apduTraceArea.setEditable(false);
-        apduTraceArea.setLineWrap(true);
-        apduTraceArea.setWrapStyleWord(true);
-        apduTraceArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        apduTraceArea.setBackground(new Color(15, 23, 42));
-        apduTraceArea.setForeground(new Color(56, 189, 248));
-        apduTraceArea.setCaretColor(new Color(56, 189, 248));
-        apduTraceArea.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
-
-        final String[] lastTraceLine = { "" };
-        java.util.function.Consumer<String> appendApduTrace = line -> {
-            if (line == null || line.isBlank() || line.equals(lastTraceLine[0])) {
-                return;
-            }
-            lastTraceLine[0] = line;
-            String ts = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"));
-            if (apduTraceArea.getLineCount() > 200) {
-                try {
-                    int endOfFirst = apduTraceArea.getLineEndOffset(50);
-                    apduTraceArea.replaceRange("", 0, endOfFirst);
-                } catch (Exception ignored) {
-                    // keep existing buffer
-                }
-            }
-            if (apduTraceArea.getDocument().getLength() > 0) {
-                apduTraceArea.append("\n");
-            }
-            apduTraceArea.append("[" + ts + "] " + line);
-            apduTraceArea.setCaretPosition(apduTraceArea.getDocument().getLength());
-        };
-        appendApduTrace.accept("> [VIRTUAL] Đang chạy chế độ Thẻ ảo nội bộ.");
-
         JLabel apduFooterLabel = new JLabel("Đang chạy chế độ Thẻ ảo nội bộ.");
         apduFooterLabel.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
         apduFooterLabel.setForeground(UiTheme.TEXT_SECONDARY);
+        apduMonitorPanel.appendSystemEvent("VIRTUAL", "Đang chạy chế độ Thẻ ảo nội bộ.", "VIRTUAL");
 
         Runnable updateSimulatorTrace = () -> {
             if (apduGateway.isConnected()) {
                 String summary = apduGateway.getLastApduSummary();
-                appendApduTrace.accept("> " + summary);
                 apduFooterLabel.setText(summary);
             } else {
                 String msg = "Đang chạy chế độ Thẻ ảo nội bộ.";
-                appendApduTrace.accept("> [VIRTUAL] " + msg);
+                apduMonitorPanel.appendSystemEvent("VIRTUAL", msg, "VIRTUAL");
                 apduFooterLabel.setText(msg);
             }
         };
@@ -968,7 +935,7 @@ public class MainApp {
         JPanel deviceSystemPanel = buildDeviceSystemPanel(
                 hostField, portField, pinField,
                 deployBtn, connectBtn, verifyPinBtn, readChipBtn, disconnectBtn,
-                securityCheck, resetSeedBtn, modeBadge, apduTraceArea,
+                securityCheck, resetSeedBtn, modeBadge,
                 chipStatusSummaryLabel, chipEepromMapPanel, apduMonitorPanel, db.getDbFile().toString());
 
         deviceStatusPill.addMouseListener(new MouseAdapter() {
@@ -1009,11 +976,9 @@ public class MainApp {
             boolean nextDark = !UiTheme.isDarkMode();
             UiTheme.applyDarkMode(nextDark, frame);
             themeToggleBtn.setText(nextDark ? "Chế độ Sáng" : "Chế độ Tối");
-            // Keep dark sidebar & terminal colors intact after Look&Feel tree update
+            // Keep dark sidebar intact after Look&Feel tree update
             sidebar.setBackground(UiTheme.SIDEBAR_BG);
             updateNavButtonStyles(navButtons, activeNavKey[0]);
-            apduTraceArea.setBackground(new Color(15, 23, 42));
-            apduTraceArea.setForeground(new Color(56, 189, 248));
             ToastManager.show(
                     frame,
                     ToastManager.Type.INFO,
@@ -1110,12 +1075,13 @@ public class MainApp {
                         readChipBtn.setEnabled(true);
                         disconnectBtn.setEnabled(true);
                         setConnectedPill.run();
+                        apduMonitorPanel.appendSystemEvent("JCSL", "Đã tự động kết nối tới " + host + ":" + port, "ONLINE");
                         updateSimulatorTrace.run();
                     } else {
                         switchableGateway.useDelegate(virtualGateway);
                         setVirtualPill.run();
                         String msg = "JCSL chưa sẵn sàng (" + host + ":" + port + ") — đang dùng Thẻ ảo nội bộ.";
-                        appendApduTrace.accept("> [VIRTUAL] " + msg);
+                        apduMonitorPanel.appendSystemEvent("VIRTUAL", msg, "OFFLINE");
                         apduFooterLabel.setText(msg);
                     }
                 }
@@ -2465,7 +2431,6 @@ public class MainApp {
             JCheckBox securityCheck,
             JButton resetSeedBtn,
             JLabel modeBadge,
-            javax.swing.JTextArea apduTraceArea,
             JLabel chipStatusSummaryLabel,
             ChipEepromMapPanel chipEepromMapPanel,
             ApduMonitorPanel apduMonitorPanel,
@@ -2520,12 +2485,9 @@ public class MainApp {
         jcslForm.add(jcslActions, gbc);
 
         gbc.gridy = 2;
-        jcslForm.add(createApduTerminalBox(apduTraceArea), gbc);
-
-        gbc.gridy = 3;
         jcslForm.add(chipStatusSummaryLabel, gbc);
 
-        gbc.gridy = 4;
+        gbc.gridy = 3;
         jcslForm.add(chipEepromMapPanel, gbc);
 
         jcslCard.add(jcslForm, BorderLayout.CENTER);
