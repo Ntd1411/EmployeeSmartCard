@@ -27,6 +27,7 @@ import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
+import javax.swing.SortOrder;
 import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableModel;
 
@@ -84,19 +85,19 @@ public final class UserCardPortalPanel extends JPanel {
         this.onGatewayActivity = onGatewayActivity;
         this.onStateChanged = onStateChanged;
 
-        setLayout(new BorderLayout(12, 12));
+        setLayout(new BorderLayout(12, 10));
         setBackground(UiTheme.APP_BG);
-        setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
+        setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, buildTopWorkspace(), buildHistoryCard());
-        split.setResizeWeight(0.65);
-        split.setOpaque(false);
-        split.setBorder(null);
-
-        add(split, BorderLayout.CENTER);
         statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
         UiTheme.setNeutralBanner(statusBanner, "Quản lý thẻ cá nhân, mã PIN và xác minh bảo mật AES/RSA.");
-        add(statusBanner, BorderLayout.SOUTH);
+        add(statusBanner, BorderLayout.NORTH);
+
+        JPanel pageBody = new JPanel(new BorderLayout(0, 12));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(buildTopWorkspace(), BorderLayout.NORTH);
+        pageBody.add(buildHistoryCard(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         refreshData();
     }
@@ -309,14 +310,14 @@ public final class UserCardPortalPanel extends JPanel {
 
     private JPanel buildHistoryCard() {
         UiTheme.styleTable(logTable);
+        UiTheme.enableTableSorting(logTable, 0, SortOrder.DESCENDING, "Chi tiết");
         UiTheme.applyColumnWidths(logTable, 140, 88, 130, 96, 420);
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
         card.add(UiTheme.createSectionHeader(
                 "Nhật ký PIN & Bảo mật thẻ cá nhân",
                 "Lịch sử xác thực PIN, đổi PIN và kiểm tra AES/RSA của riêng thẻ nhân viên"),
                 BorderLayout.NORTH);
-        JScrollPane scroll = new JScrollPane(logTable);
-        scroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        JScrollPane scroll = UiTheme.createTableScrollPane(logTable, 10);
         card.add(scroll, BorderLayout.CENTER);
         return card;
     }
