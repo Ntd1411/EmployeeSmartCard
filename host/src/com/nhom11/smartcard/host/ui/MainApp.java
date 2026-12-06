@@ -6,6 +6,7 @@ import com.nhom11.smartcard.host.db.SqliteAttendanceRepository;
 import com.nhom11.smartcard.host.db.SqliteCardSecurityRepository;
 import com.nhom11.smartcard.host.db.SqliteDatabase;
 import com.nhom11.smartcard.host.db.SqliteEmployeeProvider;
+import com.nhom11.smartcard.host.db.SqliteOrganizationRepository;
 import com.nhom11.smartcard.host.db.SqliteVirtualCardProvider;
 import com.nhom11.smartcard.host.model.Employee;
 import com.nhom11.smartcard.host.model.VirtualCard;
@@ -169,6 +170,7 @@ public class MainApp {
         SqliteAttendanceRepository attendanceRepo;
         SqliteAccessLogRepository accessLogRepo;
         SqliteAccessPolicyProvider policyProvider;
+        SqliteOrganizationRepository orgRepo;
         AccountService accountService;
         CardLifecycleService lifecycle;
         CardPhotoService cardPhotoService;
@@ -215,6 +217,7 @@ public class MainApp {
             lifecycle = new CardLifecycleService(cardProvider, accountService::requireAdmin);
             policyProvider = new SqliteAccessPolicyProvider(
                     db, employeeProvider, seedPolicyProvider, accountService::requireAdmin);
+            orgRepo = new SqliteOrganizationRepository(db, accountService::requireAdmin);
             cardPhotoService = new CardPhotoService(
                     cardProvider, accountService::requireAdmin, apduGateway);
             cardIssuanceService = new CardIssuanceService(
@@ -325,6 +328,16 @@ public class MainApp {
                     if (accountPanelRef[0] != null) {
                         accountPanelRef[0].refresh();
                     }
+                },
+                orgRepo::listDepartments,
+                orgRepo::listPositions);
+
+        OrganizationPanel organizationPanel = new OrganizationPanel(
+                orgRepo,
+                () -> {
+                    if (refreshAllTabsRef[0] != null) {
+                        refreshAllTabsRef[0].run();
+                    }
                 });
 
         AccessSimulationPanel accessPanel = new AccessSimulationPanel(
@@ -398,6 +411,7 @@ public class MainApp {
             accessPanel.refreshData();
             employeePanelRef[0].refreshData();
             cardPanelRef[0].refreshData();
+            organizationPanel.refreshData();
             securityPanelRef[0].refreshData();
             rulesPolicyPanel.refreshData();
             grantsPolicyPanel.refreshData();
@@ -444,6 +458,7 @@ public class MainApp {
             } else if (NAV_PEOPLE_CARDS.equals(key)) {
                 employeePanelRef[0].refreshData();
                 cardPanelRef[0].refreshData();
+                organizationPanel.refreshData();
             } else if (NAV_SECURITY_DEVICE.equals(key)) {
                 securityPanelRef[0].refreshData();
             } else if (NAV_ACCOUNT.equals(key) && accountPanelRef[0] != null) {
@@ -902,7 +917,8 @@ public class MainApp {
 
             rebuildSubTabs(peopleCardsTabs, new TabItem[] {
                     new TabItem("Hồ sơ nhân viên", employeePanelRef[0], admin),
-                    new TabItem("Quản lý Thẻ & PIN", cardPanelRef[0], true)
+                    new TabItem("Quản lý Thẻ & PIN", cardPanelRef[0], true),
+                    new TabItem("Phòng ban & Chức vụ", organizationPanel, admin)
             });
 
             rebuildSubTabs(securityDeviceTabs, new TabItem[] {

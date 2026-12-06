@@ -138,6 +138,12 @@ public final class SqliteDatabase {
                     + "detail TEXT NOT NULL, "
                     + "created_at TEXT NOT NULL"
                     + ")",
+            "CREATE TABLE IF NOT EXISTS departments ("
+                    + "name TEXT PRIMARY KEY"
+                    + ")",
+            "CREATE TABLE IF NOT EXISTS positions ("
+                    + "name TEXT PRIMARY KEY"
+                    + ")",
             "CREATE INDEX IF NOT EXISTS idx_attendance_emp_time ON attendance_records(employee_id, event_timestamp)",
             "CREATE INDEX IF NOT EXISTS idx_access_logs_time ON access_logs(attempt_time)",
             "CREATE INDEX IF NOT EXISTS idx_security_logs_card_time ON security_test_logs(card_id, created_at)"
