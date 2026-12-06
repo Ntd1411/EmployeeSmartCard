@@ -1123,7 +1123,11 @@ public class MainApp {
         brandSub.setForeground(new Color(148, 163, 184));
         brandText.add(brandTitle, BorderLayout.NORTH);
         brandText.add(brandSub, BorderLayout.SOUTH);
-        brandBox.add(new SidebarBrandLogo(), BorderLayout.WEST);
+        SidebarBrandLogo brandLogo = new SidebarBrandLogo();
+        JPanel brandLogoWrap = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
+        brandLogoWrap.setOpaque(false);
+        brandLogoWrap.add(brandLogo);
+        brandBox.add(brandLogoWrap, BorderLayout.WEST);
         brandBox.add(brandText, BorderLayout.CENTER);
 
         JPanel menuList = new JPanel();
@@ -1137,9 +1141,44 @@ public class MainApp {
         addNavButton(menuList, navButtons, NAV_SECURITY_DEVICE, "Bảo mật & Thiết bị", onSelect);
         addNavButton(menuList, navButtons, NAV_ACCOUNT, "Tài khoản", onSelect);
 
+        final boolean[] collapsed = { false };
+        SidebarCollapseButton collapseBtn = new SidebarCollapseButton();
+        collapseBtn.addActionListener(e -> {
+            collapsed[0] = !collapsed[0];
+            boolean c = collapsed[0];
+            collapseBtn.setCollapsed(c);
+            sidebar.setPreferredSize(new Dimension(c ? 78 : 238, 700));
+            sidebar.setBorder(BorderFactory.createEmptyBorder(18, c ? 10 : 14, 16, c ? 10 : 14));
+            brandText.setVisible(!c);
+            brandBox.removeAll();
+            if (c) {
+                brandBox.setBorder(BorderFactory.createEmptyBorder(0, 0, 18, 0));
+                brandBox.add(brandLogoWrap, BorderLayout.CENTER);
+            } else {
+                brandBox.setBorder(BorderFactory.createEmptyBorder(0, 4, 20, 4));
+                brandBox.add(brandLogoWrap, BorderLayout.WEST);
+                brandBox.add(brandText, BorderLayout.CENTER);
+            }
+            for (SidebarNavButton btn : navButtons.values()) {
+                btn.setCollapsed(c);
+            }
+            userCard.setCollapsed(c);
+            sidebar.revalidate();
+            sidebar.repaint();
+            if (sidebar.getParent() != null) {
+                sidebar.getParent().revalidate();
+                sidebar.getParent().repaint();
+            }
+        });
+
+        JPanel bottomStack = new JPanel(new BorderLayout(0, 8));
+        bottomStack.setOpaque(false);
+        bottomStack.add(collapseBtn, BorderLayout.NORTH);
+        bottomStack.add(userCard, BorderLayout.SOUTH);
+
         sidebar.add(brandBox, BorderLayout.NORTH);
         sidebar.add(menuList, BorderLayout.CENTER);
-        sidebar.add(userCard, BorderLayout.SOUTH);
+        sidebar.add(bottomStack, BorderLayout.SOUTH);
         return sidebar;
     }
 
@@ -1164,7 +1203,9 @@ public class MainApp {
 
     static final class SidebarNavButton extends JButton {
         private final String navKey;
+        private final String fullLabel;
         private boolean active = false;
+        private boolean collapsed = false;
         private float hoverProgress = 0f;
         private boolean hovering = false;
         private final Timer hoverTimer;
@@ -1172,6 +1213,7 @@ public class MainApp {
         SidebarNavButton(String navKey, String label) {
             super(label, new SidebarIcon(navKey, UiTheme.SIDEBAR_TEXT));
             this.navKey = navKey;
+            this.fullLabel = label;
             setIconTextGap(11);
             setHorizontalAlignment(SwingConstants.LEFT);
             setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
@@ -1220,6 +1262,27 @@ public class MainApp {
             repaint();
         }
 
+        void setCollapsed(boolean collapsed) {
+            this.collapsed = collapsed;
+            if (collapsed) {
+                setText("");
+                setIconTextGap(0);
+                setHorizontalAlignment(SwingConstants.CENTER);
+                setPreferredSize(new Dimension(54, 42));
+                setBorder(BorderFactory.createEmptyBorder(8, 0, 8, 0));
+                setToolTipText(fullLabel);
+            } else {
+                setText(fullLabel);
+                setIconTextGap(11);
+                setHorizontalAlignment(SwingConstants.LEFT);
+                setPreferredSize(new Dimension(210, 42));
+                setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 12));
+                setToolTipText(null);
+            }
+            revalidate();
+            repaint();
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
@@ -1242,6 +1305,75 @@ public class MainApp {
         }
     }
 
+    static final class SidebarCollapseButton extends JButton {
+        private boolean collapsed = false;
+        private boolean hovering = false;
+
+        SidebarCollapseButton() {
+            setOpaque(false);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
+            setFocusPainted(false);
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setPreferredSize(new Dimension(210, 30));
+            setToolTipText("Thu gọn thanh điều hướng");
+            addMouseListener(new MouseAdapter() {
+                @Override
+                public void mouseEntered(MouseEvent e) {
+                    hovering = true;
+                    repaint();
+                }
+
+                @Override
+                public void mouseExited(MouseEvent e) {
+                    hovering = false;
+                    repaint();
+                }
+            });
+        }
+
+        void setCollapsed(boolean collapsed) {
+            this.collapsed = collapsed;
+            setPreferredSize(new Dimension(collapsed ? 54 : 210, 30));
+            setToolTipText(collapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng");
+            revalidate();
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int w = getWidth();
+            int h = getHeight();
+
+            g2.setColor(hovering ? new Color(30, 41, 59, 230) : new Color(30, 41, 59, 120));
+            g2.fillRoundRect(0, 0, w - 1, h - 1, 9, 9);
+            g2.setColor(hovering ? new Color(148, 163, 184, 120) : new Color(148, 163, 184, 48));
+            g2.drawRoundRect(0, 0, w - 1, h - 1, 9, 9);
+
+            // Double chevron icon (« when expanded, » when collapsed)
+            int cx = w / 2;
+            int cy = h / 2;
+            g2.setColor(hovering ? Color.WHITE : UiTheme.SIDEBAR_TEXT);
+            g2.setStroke(new BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            if (!collapsed) {
+                // « pointing left
+                g2.drawLine(cx - 1, cy - 4, cx - 5, cy);
+                g2.drawLine(cx - 5, cy, cx - 1, cy + 4);
+                g2.drawLine(cx + 5, cy - 4, cx + 1, cy);
+                g2.drawLine(cx + 1, cy, cx + 5, cy + 4);
+            } else {
+                // » pointing right
+                g2.drawLine(cx - 5, cy - 4, cx - 1, cy);
+                g2.drawLine(cx - 1, cy, cx - 5, cy + 4);
+                g2.drawLine(cx + 1, cy - 4, cx + 5, cy);
+                g2.drawLine(cx + 5, cy, cx + 1, cy + 4);
+            }
+            g2.dispose();
+        }
+    }
+
     static final class SidebarUserCard extends JPanel {
         private String username = "-";
         private boolean admin = false;
@@ -1249,17 +1381,20 @@ public class MainApp {
         private final RolePillBadge rolePill = new RolePillBadge();
         private final AvatarBadge avatarBadge = new AvatarBadge();
         private final LogoutPillButton logoutBtn = new LogoutPillButton();
+        private final JPanel topRow = new JPanel(new BorderLayout(10, 0));
+        private final JPanel textStack = new JPanel();
+        private final JPanel avatarCenterWrap = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
 
         SidebarUserCard() {
             setLayout(new BorderLayout(0, 12));
             setOpaque(false);
             setBorder(BorderFactory.createEmptyBorder(14, 14, 12, 14));
 
-            JPanel topRow = new JPanel(new BorderLayout(10, 0));
             topRow.setOpaque(false);
-            topRow.add(avatarBadge, BorderLayout.WEST);
+            avatarCenterWrap.setOpaque(false);
+            avatarCenterWrap.add(avatarBadge);
+            topRow.add(avatarCenterWrap, BorderLayout.WEST);
 
-            JPanel textStack = new JPanel();
             textStack.setLayout(new BoxLayout(textStack, BoxLayout.Y_AXIS));
             textStack.setOpaque(false);
 
@@ -1277,12 +1412,33 @@ public class MainApp {
             add(logoutBtn, BorderLayout.SOUTH);
         }
 
+        void setCollapsed(boolean collapsed) {
+            textStack.setVisible(!collapsed);
+            topRow.removeAll();
+            if (collapsed) {
+                setBorder(BorderFactory.createEmptyBorder(10, 8, 10, 8));
+                topRow.add(avatarCenterWrap, BorderLayout.CENTER);
+                avatarBadge.setToolTipText(username + (admin ? " (Quản trị viên)" : " (Nhân viên)"));
+            } else {
+                setBorder(BorderFactory.createEmptyBorder(14, 14, 12, 14));
+                topRow.add(avatarCenterWrap, BorderLayout.WEST);
+                topRow.add(textStack, BorderLayout.CENTER);
+                avatarBadge.setToolTipText(null);
+            }
+            logoutBtn.setCollapsed(collapsed);
+            revalidate();
+            repaint();
+        }
+
         void setSessionUser(String username, boolean admin) {
             this.username = (username == null || username.isBlank()) ? "Guest" : username.trim();
             this.admin = admin;
             nameLabel.setText(this.username);
             avatarBadge.update(this.username, admin);
             rolePill.update(admin);
+            if (!textStack.isVisible()) {
+                avatarBadge.setToolTipText(this.username + (admin ? " (Quản trị viên)" : " (Nhân viên)"));
+            }
             repaint();
         }
 
@@ -1358,11 +1514,22 @@ public class MainApp {
                 int ty = 19 + (fm.getAscent() - fm.getDescent()) / 2;
                 g2.drawString(initials, tx, ty);
 
-                // Online status dot
-                g2.setColor(new Color(21, 30, 48));
-                g2.fillOval(27, 27, 11, 11);
-                g2.setColor(new Color(34, 197, 94));
-                g2.fillOval(29, 29, 7, 7);
+                // Admin golden key badge; regular employees show no corner badge
+                if (isAdmin) {
+                    g2.setColor(new Color(21, 30, 48));
+                    g2.fillOval(23, 23, 16, 16);
+                    g2.setColor(new Color(250, 204, 21, 170));
+                    g2.setStroke(new BasicStroke(1f));
+                    g2.drawOval(23, 23, 15, 15);
+
+                    // Crisp vector golden key inside badge
+                    g2.setColor(new Color(250, 204, 21));
+                    g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g2.drawOval(26, 28, 4, 4);
+                    g2.drawLine(30, 30, 36, 30);
+                    g2.drawLine(34, 30, 34, 33);
+                    g2.drawLine(36, 30, 36, 32);
+                }
                 g2.dispose();
             }
         }
@@ -1429,6 +1596,7 @@ public class MainApp {
                 setBorderPainted(false);
                 setFocusPainted(false);
                 setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+                setToolTipText("Đăng xuất");
 
                 timer = new Timer(16, e -> {
                     float target = hovering ? 1f : 0f;
@@ -1457,6 +1625,20 @@ public class MainApp {
                         if (!timer.isRunning()) timer.start();
                     }
                 });
+            }
+
+            void setCollapsed(boolean collapsed) {
+                if (collapsed) {
+                    setText("");
+                    setIconTextGap(0);
+                    setPreferredSize(new Dimension(42, 34));
+                } else {
+                    setText("Đăng xuất");
+                    setIconTextGap(8);
+                    setPreferredSize(new Dimension(180, 34));
+                }
+                revalidate();
+                repaint();
             }
 
             @Override
