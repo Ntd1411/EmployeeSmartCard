@@ -136,6 +136,33 @@ public final class CardIssuanceServiceTest {
                 && logs.get(0).getOutcome() == SecurityOutcome.SUCCESS,
                 "ISSUE_CARD audit log persisted");
 
+        // TC-07-05: Safe deletion strictly allows ADMIN + REVOKED cards and cascades profile/photo cleanup
+        try {
+            issuance.deleteRevokedCard("CARD-002");
+            throw new AssertionError("non-admin allowed to delete card");
+        } catch (SecurityException expected) {
+            check(cards.findByCardId("CARD-002").isPresent(), "non-admin deletion blocked cleanly");
+        }
+
+        accounts.login("admin", "admin-pass-1".toCharArray());
+        try {
+            issuance.deleteRevokedCard("CARD-001");
+            throw new AssertionError("active card deletion allowed");
+        } catch (IllegalStateException expected) {
+            check(cards.findByCardId("CARD-001").isPresent(), "ACTIVE card cannot be deleted before revoke");
+        }
+
+        issuance.deleteRevokedCard("CARD-002");
+        check(cards.findByCardId("CARD-002").isEmpty(), "REVOKED card deleted from live cache");
+        SqliteVirtualCardProvider cardsAfterDelete = new SqliteVirtualCardProvider(db);
+        SqliteCardSecurityRepository secAfterDelete = new SqliteCardSecurityRepository(db);
+        check(cardsAfterDelete.findByCardId("CARD-002").isEmpty(), "deleted card absent after SQLite reload");
+        check(secAfterDelete.findProfile("CARD-002").isEmpty(), "security profile cascaded on card deletion");
+        List<com.nhom11.smartcard.host.model.SecurityTestLog> deleteLogs = secAfterDelete.findLogsByCard("CARD-002");
+        check(deleteLogs.stream().anyMatch(l -> l.getOperation() == SecurityOperation.DELETE_CARD
+                && l.getOutcome() == SecurityOutcome.SUCCESS),
+                "DELETE_CARD audit log persisted");
+
         System.out.println("CardIssuanceServiceTest: " + checks + " checks passed.");
     }
 }

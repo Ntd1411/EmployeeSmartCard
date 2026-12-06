@@ -29,16 +29,16 @@ import javax.swing.filechooser.FileNameExtensionFilter;
  */
 public final class EmployeePhotoWidget extends JPanel {
 
-    private static final int PREVIEW_W = 120;
-    private static final int PREVIEW_H = 150;
+    private static final int PREVIEW_W = 88;
+    private static final int PREVIEW_H = 96;
 
     private final CardPhotoService photoService;
     private final Runnable onGatewayActivity;
 
     private final PhotoFramePanel previewFrame = new PhotoFramePanel();
     private final JLabel infoLabel = new JLabel("Chưa chọn thẻ.");
-    private final JButton uploadButton = new JButton("Chọn & lưu ảnh (≤ 16 KiB)");
-    private final JButton reloadButton = new JButton("Đọc lại ảnh");
+    private final JButton uploadButton = new JButton("Tải ảnh lên");
+    private final JButton reloadButton = new JButton("Đọc lại");
 
     private String targetCardId;
     private boolean canEdit;
@@ -54,19 +54,19 @@ public final class EmployeePhotoWidget extends JPanel {
         setLayout(new BorderLayout(0, 8));
         setOpaque(false);
 
-        add(UiTheme.createSectionHeader(
-                "Ảnh thẻ nhân viên",
-                "Định dạng JPEG tự động nén ≤ 16 KiB lưu trên chip / máy chủ"), BorderLayout.NORTH);
+        add(UiTheme.createSectionHeader("Ảnh thẻ nhân viên (JPEG ≤ 16 KiB)", null), BorderLayout.NORTH);
+        uploadButton.setToolTipText("Chọn ảnh và tự động nén JPEG ≤ 16 KiB lưu lên chip / máy chủ");
+        reloadButton.setToolTipText("Đọc lại ảnh thẻ từ chip JCSL hoặc máy chủ");
 
         JPanel body = new JPanel(new BorderLayout(14, 8));
         body.setOpaque(false);
         body.add(previewFrame, BorderLayout.WEST);
 
-        JPanel right = new JPanel(new BorderLayout(4, 10));
-        right.setOpaque(false);
+        JPanel rightStack = new JPanel(new BorderLayout(0, 10));
+        rightStack.setOpaque(false);
         infoLabel.setForeground(UiTheme.TEXT_SECONDARY);
         infoLabel.setFont(infoLabel.getFont().deriveFont(12.5f));
-        right.add(infoLabel, BorderLayout.NORTH);
+        rightStack.add(infoLabel, BorderLayout.NORTH);
 
         JPanel buttons = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
         buttons.setOpaque(false);
@@ -74,8 +74,12 @@ public final class EmployeePhotoWidget extends JPanel {
         UiTheme.styleSecondaryButton(reloadButton);
         buttons.add(uploadButton);
         buttons.add(reloadButton);
-        right.add(buttons, BorderLayout.CENTER);
-        body.add(right, BorderLayout.CENTER);
+        rightStack.add(buttons, BorderLayout.CENTER);
+
+        JPanel rightAnchor = new JPanel(new BorderLayout());
+        rightAnchor.setOpaque(false);
+        rightAnchor.add(rightStack, BorderLayout.NORTH);
+        body.add(rightAnchor, BorderLayout.CENTER);
 
         add(body, BorderLayout.CENTER);
 
@@ -149,8 +153,8 @@ public final class EmployeePhotoWidget extends JPanel {
 
         PhotoFramePanel() {
             setOpaque(false);
-            setPreferredSize(new Dimension(PREVIEW_W + 10, PREVIEW_H + 10));
-            setMinimumSize(new Dimension(PREVIEW_W + 10, PREVIEW_H + 10));
+            setPreferredSize(new Dimension(PREVIEW_W, PREVIEW_H));
+            setMinimumSize(new Dimension(80, 68));
         }
 
         void setPhoto(Image image, String emptyText) {
@@ -168,10 +172,10 @@ public final class EmployeePhotoWidget extends JPanel {
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
             int w = getWidth();
-            int h = getHeight();
-            RoundRectangle2D shape = new RoundRectangle2D.Double(1, 1, w - 3, h - 3, 14, 14);
+            int h = Math.max(40, Math.min(getHeight(), PREVIEW_H));
+            RoundRectangle2D shape = new RoundRectangle2D.Double(1, 1, w - 3, h - 3, 12, 12);
 
-            g2.setColor(new Color(248, 250, 252));
+            g2.setColor(UiTheme.ZEBRA_ROW);
             g2.fill(shape);
 
             if (photo != null) {
@@ -180,26 +184,33 @@ public final class EmployeePhotoWidget extends JPanel {
                 int pad = 4;
                 g2.drawImage(photo, pad, pad, w - pad * 2, h - pad * 2, null);
                 g2.setClip(prev);
-                g2.setColor(new Color(203, 213, 225));
+                g2.setColor(UiTheme.CARD_BORDER);
                 g2.setStroke(new BasicStroke(1.2f));
                 g2.draw(shape);
             } else {
-                g2.setColor(new Color(148, 163, 184));
+                g2.setColor(UiTheme.TEXT_SECONDARY);
                 g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
                         1f, new float[] { 5f, 4f }, 0f));
                 g2.draw(shape);
 
-                // Clean placeholder portrait silhouette
+                // Clean proportional placeholder portrait silhouette guaranteed not to clip or overlap label
                 int cx = w / 2;
-                int cy = h / 2 - 14;
-                g2.setColor(new Color(203, 213, 225));
-                g2.fillOval(cx - 14, cy - 22, 28, 28);
-                g2.fillArc(cx - 24, cy + 8, 48, 34, 0, 180);
+                int availH = Math.max(24, h - 24);
+                int headR = Math.max(6, Math.min(11, Math.round(availH * 0.21f)));
+                int headCy = Math.max(6 + headR, Math.round((h - 21) * 0.36f));
+                int shoulderTop = headCy + headR + 3;
+                int shoulderBottom = h - 20;
+                int shoulderH = Math.max(8, shoulderBottom - shoulderTop);
+                int shoulderW = Math.round(headR * 3.3f);
 
-                g2.setFont((getFont() != null ? getFont() : UiTheme.resolveCrispFont(11)).deriveFont(Font.BOLD, 11.5f));
+                g2.setColor(UiTheme.isDarkMode() ? new Color(71, 85, 105) : new Color(203, 213, 225));
+                g2.fillOval(cx - headR, headCy - headR, headR * 2, headR * 2);
+                g2.fillArc(cx - shoulderW / 2, shoulderTop, shoulderW, shoulderH * 2, 0, 180);
+
+                g2.setFont((getFont() != null ? getFont() : UiTheme.resolveCrispFont(10)).deriveFont(Font.BOLD, 10.5f));
                 g2.setColor(UiTheme.TEXT_SECONDARY);
                 FontMetrics fm = g2.getFontMetrics();
-                g2.drawString(emptyText, (w - fm.stringWidth(emptyText)) / 2, h - 18);
+                g2.drawString(emptyText, (w - fm.stringWidth(emptyText)) / 2, h - 7);
             }
             g2.dispose();
         }

@@ -15,6 +15,7 @@ import java.awt.GridLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
@@ -39,6 +40,7 @@ public final class EmployeeManagementPanel extends JPanel {
     private final VirtualCardProvider cardProvider;
     private final CardPhotoService photoService;
     private final Runnable onEmployeesChanged;
+    private final Consumer<String> onEmployeeIdentityUpdated;
 
     private final JTextField searchField = new JTextField(18);
     private final JComboBox<String> statusFilterCombo = new JComboBox<>(
@@ -71,10 +73,21 @@ public final class EmployeeManagementPanel extends JPanel {
             CardPhotoService photoService,
             Runnable onGatewayActivity,
             Runnable onEmployeesChanged) {
+        this(employeeService, cardProvider, photoService, onGatewayActivity, onEmployeesChanged, null);
+    }
+
+    public EmployeeManagementPanel(
+            EmployeeManagementService employeeService,
+            VirtualCardProvider cardProvider,
+            CardPhotoService photoService,
+            Runnable onGatewayActivity,
+            Runnable onEmployeesChanged,
+            Consumer<String> onEmployeeIdentityUpdated) {
         this.employeeService = employeeService;
         this.cardProvider = cardProvider;
         this.photoService = photoService;
         this.onEmployeesChanged = onEmployeesChanged;
+        this.onEmployeeIdentityUpdated = onEmployeeIdentityUpdated;
         this.photoWidget = photoService != null
                 ? new EmployeePhotoWidget(photoService, onGatewayActivity)
                 : null;
@@ -150,16 +163,14 @@ public final class EmployeeManagementPanel extends JPanel {
 
     private JPanel buildToolbar() {
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
-        card.add(UiTheme.createSectionHeader(
-                "Quản lý hồ sơ nhân viên",
-                "Tìm kiếm, thêm mới, chỉnh sửa thông tin và quản lý trạng thái làm việc"), BorderLayout.NORTH);
+        card.add(UiTheme.createSectionHeader("Quản lý hồ sơ nhân viên", null), BorderLayout.NORTH);
 
         JPanel wrapper = new JPanel();
         wrapper.setLayout(new BoxLayout(wrapper, BoxLayout.Y_AXIS));
         wrapper.setOpaque(false);
 
-        UiTheme.styleField(searchField, 190);
-        UiTheme.styleField(statusFilterCombo, 160);
+        UiTheme.styleField(searchField, 185);
+        UiTheme.styleField(statusFilterCombo, 150);
 
         JPanel searchRow = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
         searchRow.setOpaque(false);
@@ -216,6 +227,7 @@ public final class EmployeeManagementPanel extends JPanel {
 
     private JSplitPane buildCenterArea() {
         UiTheme.styleTable(table);
+        UiTheme.applyColumnWidths(table, 72, 150, 100, 118, 112, 165);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting() && !refreshing) {
@@ -228,12 +240,12 @@ public final class EmployeeManagementPanel extends JPanel {
         tableScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
         tableCard.add(tableScroll, BorderLayout.CENTER);
 
-        JPanel rightPanel = new JPanel(new BorderLayout(10, 10));
-        rightPanel.setOpaque(false);
-        rightPanel.setPreferredSize(new Dimension(380, 0));
+        JPanel rightPanel = UiTheme.createCardPanel(new BorderLayout(0, 12));
+        rightPanel.setPreferredSize(new Dimension(370, 0));
 
-        JPanel infoCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        infoCard.add(UiTheme.createSectionHeader("Chi tiết hồ sơ nhân viên", null), BorderLayout.NORTH);
+        JPanel infoSection = new JPanel(new BorderLayout(0, 8));
+        infoSection.setOpaque(false);
+        infoSection.add(UiTheme.createSectionHeader("Chi tiết hồ sơ nhân viên", null), BorderLayout.NORTH);
         JPanel infoGrid = new JPanel(new GridBagLayout());
         infoGrid.setOpaque(false);
         GridBagConstraints gbc = new GridBagConstraints();
@@ -247,17 +259,15 @@ public final class EmployeeManagementPanel extends JPanel {
         addDetailRow(infoGrid, gbc, 3, "Chức vụ:", detailPosLabel);
         addDetailRow(infoGrid, gbc, 4, "Trạng thái:", detailStatusLabel);
         addDetailRow(infoGrid, gbc, 5, "Thẻ gắn kết:", detailCardLabel);
-        infoCard.add(infoGrid, BorderLayout.CENTER);
+        infoSection.add(infoGrid, BorderLayout.CENTER);
 
-        rightPanel.add(infoCard, BorderLayout.NORTH);
+        rightPanel.add(infoSection, BorderLayout.NORTH);
         if (photoWidget != null) {
-            JPanel photoCard = UiTheme.createCardPanel(new BorderLayout());
-            photoCard.add(photoWidget, BorderLayout.CENTER);
-            rightPanel.add(photoCard, BorderLayout.CENTER);
+            rightPanel.add(photoWidget, BorderLayout.CENTER);
         }
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableCard, rightPanel);
-        split.setResizeWeight(0.62);
+        split.setResizeWeight(0.66);
         split.setOpaque(false);
         split.setBorder(null);
         return split;
@@ -361,9 +371,12 @@ public final class EmployeeManagementPanel extends JPanel {
             onEmployeesChanged.run();
 
             if (isEdit && identityFieldsChanged && employeeService.hasAnyCard(saved.getEmployeeId())) {
+                if (onEmployeeIdentityUpdated != null) {
+                    onEmployeeIdentityUpdated.accept(saved.getEmployeeId());
+                }
                 UiTheme.setBanner(statusBanner, true,
                         "Đã cập nhật " + saved.getEmployeeId()
-                                + ". Lưu ý: Nhân viên đã có thẻ — vào tab US09 · Bảo mật AES/RSA để đồng bộ lại lên thẻ.");
+                                + " (có thể đồng bộ mã hóa lại dữ liệu lên thẻ).");
             } else {
                 UiTheme.setBanner(statusBanner, true,
                         (isEdit ? "Đã cập nhật hồ sơ nhân viên: " : "Đã thêm nhân viên mới: ")

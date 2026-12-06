@@ -150,8 +150,9 @@ public final class CardCryptoService {
             }
 
             AesCardCipher.CardProfilePayload decoded;
+            byte[] plainProfile;
             try {
-                byte[] plainProfile = AesCardCipher.decryptGcm(
+                plainProfile = AesCardCipher.decryptGcm(
                         dek,
                         dec.decode(profile.getProfileIvB64()),
                         dec.decode(profile.getEncryptedProfileB64()),
@@ -174,53 +175,47 @@ public final class CardCryptoService {
             }
 
             boolean readFromChip = false;
-            int chipBlobLen = 0;
+            boolean verifiedOnChip = false;
+            int chipPlainLen = 0;
+            String chipCiphertextPreview = "-";
             if (simulatorGateway != null && simulatorGateway.isConnected()) {
                 CardGateway.CardGatewayResult chipPinRes = simulatorGateway.verifyPin(id, pinCopy);
                 if (!chipPinRes.isSuccess()) {
                     return CryptoVerificationResult.rejected(id, chipPinRes.getMessage());
                 }
-                Optional<byte[]> chipBlobOpt;
+                Optional<byte[]> chipPlainOpt;
                 try {
-                    chipBlobOpt = simulatorGateway.readEncryptedProfile(id);
-                    if (chipBlobOpt.isEmpty()) {
-                        CardGateway.CardGatewayResult pushRes = simulatorGateway.writeEncryptedProfile(
-                                id,
-                                dec.decode(profile.getProfileIvB64()),
-                                dec.decode(profile.getEncryptedProfileB64()));
+                    chipPlainOpt = simulatorGateway.readChipDecryptedProfile(id);
+                    if (chipPlainOpt.isEmpty() && plainProfile.length <= ApduSimulatorCardGateway.CHIP_PROFILE_PLAIN_MAX) {
+                        CardGateway.CardGatewayResult pushRes = simulatorGateway.writeChipPlaintextProfile(id, plainProfile);
                         if (!pushRes.isSuccess()) {
                             return CryptoVerificationResult.rejected(id, pushRes.getMessage());
                         }
-                        chipBlobOpt = simulatorGateway.readEncryptedProfile(id);
+                        chipPlainOpt = simulatorGateway.readChipDecryptedProfile(id);
+                    }
+                    Optional<byte[]> rawCtOpt = simulatorGateway.readChipRawCiphertextProfile(id);
+                    if (rawCtOpt.isPresent()) {
+                        byte[] rawCt = rawCtOpt.get();
+                        chipCiphertextPreview = toHexPrefix(rawCt, 20) + " (" + rawCt.length + " bytes AES-CBC trên chip)";
                     }
                 } catch (IllegalStateException ex) {
                     return CryptoVerificationResult.rejected(id, ex.getMessage());
                 }
-                if (chipBlobOpt.isEmpty()) {
-                    return CryptoVerificationResult.rejected(id, "Không đọc được bản mã hồ sơ AES từ chip jcsl.");
+                if (chipPlainOpt.isEmpty()) {
+                    return CryptoVerificationResult.rejected(id, "Không đọc được hồ sơ AES giải mã từ chip jcsl.");
                 }
 
-                byte[] chipBlob = chipBlobOpt.get();
-                chipBlobLen = chipBlob.length;
-                if (chipBlob.length <= AesCardCipher.GCM_IV_BYTES) {
-                    cardProvider.updateVerificationFlags(id, card.isPinVerified(), false);
-                    securityRepository.recordLog(id, SecurityOperation.AES_VERIFY, SecurityOutcome.FORGERY_DETECTED,
-                            "Dữ liệu AES đọc từ chip jcsl bị cắt ngắn bất thường.");
-                    return CryptoVerificationResult.forgery(id,
-                            "PHÁT HIỆN GIẢ MẠO: Bản mã hồ sơ AES đọc từ chip jcsl không hợp lệ!");
-                }
-                byte[] chipIv = Arrays.copyOfRange(chipBlob, 0, AesCardCipher.GCM_IV_BYTES);
-                byte[] chipCt = Arrays.copyOfRange(chipBlob, AesCardCipher.GCM_IV_BYTES, chipBlob.length);
+                byte[] chipPlain = chipPlainOpt.get();
+                chipPlainLen = chipPlain.length;
                 AesCardCipher.CardProfilePayload chipDecoded;
                 try {
-                    byte[] chipPlain = AesCardCipher.decryptGcm(dek, chipIv, chipCt, aad);
                     chipDecoded = AesCardCipher.decodeProfilePayload(chipPlain);
-                } catch (GeneralSecurityException | RuntimeException ex) {
+                } catch (RuntimeException ex) {
                     cardProvider.updateVerificationFlags(id, card.isPinVerified(), false);
                     securityRepository.recordLog(id, SecurityOperation.AES_VERIFY, SecurityOutcome.FORGERY_DETECTED,
-                            "Giải mã AES-GCM bản mã đọc trực tiếp từ chip jcsl thất bại.");
+                            "Giải mã AES-128-CBC trên chip jcsl không hợp lệ.");
                     return CryptoVerificationResult.forgery(id,
-                            "PHÁT HIỆN GIẢ MẠO: Bản mã hồ sơ AES trên chip jcsl bị chỉnh sửa hoặc không thuộc thẻ " + id + "!");
+                            "PHÁT HIỆN GIẢ MẠO: Dữ liệu giải mã AES trên chip jcsl bị sai lệch!");
                 }
                 if (!id.equals(chipDecoded.getCardId()) || !card.getEmployeeId().equals(chipDecoded.getEmployeeId())) {
                     cardProvider.updateVerificationFlags(id, card.isPinVerified(), false);
@@ -243,21 +238,45 @@ public final class CardCryptoService {
                         || !emp.getPosition().equals(decoded.getPosition());
             }
 
-            // Layer 2: RSA-2048 challenge-response verification
+            // Layer 2: RSA challenge-response verification (on-chip RSA-1024 when jcsl connected, virtual RSA-2048 fallback)
             byte[] challenge = RsaCardAuthenticator.newChallengeNonce();
             byte[] signature;
             boolean rsaValid;
+            String activePubKeyB64 = profile.getRsaPublicKeyB64();
             try {
-                privBytes = AesCardCipher.decryptGcm(
-                        dek,
-                        dec.decode(profile.getRsaPrivateKeyIvB64()),
-                        dec.decode(profile.getRsaPrivateKeyWrappedB64()),
-                        aad);
-                PrivateKey privateKey = RsaCardAuthenticator.decodePrivateKey(privBytes);
-                PublicKey publicKey = RsaCardAuthenticator.decodePublicKey(profile.getRsaPublicKeyB64());
-                signature = RsaCardAuthenticator.signChallenge(privateKey, challenge);
-                rsaValid = RsaCardAuthenticator.verifyChallenge(publicKey, challenge, signature);
-            } catch (GeneralSecurityException ex) {
+                if (readFromChip) {
+                    Optional<PublicKey> chipPubOpt = simulatorGateway.readRsaPublicKey(id);
+                    if (chipPubOpt.isEmpty()) {
+                        CardGateway.CardGatewayResult genRes = simulatorGateway.generateRsaKeyPair(id);
+                        if (!genRes.isSuccess()) {
+                            return CryptoVerificationResult.rejected(id, genRes.getMessage());
+                        }
+                        chipPubOpt = simulatorGateway.readRsaPublicKey(id);
+                    }
+                    PublicKey chipPubKey = chipPubOpt.orElseThrow(() ->
+                            new IllegalStateException("Không đọc được RSA Public Key từ chip jcsl."));
+                    String chipPubB64 = RsaCardAuthenticator.encodePublicKey(chipPubKey);
+                    if (!chipPubB64.equals(activePubKeyB64)) {
+                        profile.setRsaPublicKeyB64(chipPubB64);
+                        profile.setUpdatedAt(LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS));
+                        securityRepository.saveProfile(profile);
+                        activePubKeyB64 = chipPubB64;
+                    }
+                    signature = simulatorGateway.signChallengeOnChip(id, challenge);
+                    rsaValid = RsaCardAuthenticator.verifyChallenge(chipPubKey, challenge, signature);
+                    verifiedOnChip = true;
+                } else {
+                    privBytes = AesCardCipher.decryptGcm(
+                            dek,
+                            dec.decode(profile.getRsaPrivateKeyIvB64()),
+                            dec.decode(profile.getRsaPrivateKeyWrappedB64()),
+                            aad);
+                    PrivateKey privateKey = RsaCardAuthenticator.decodePrivateKey(privBytes);
+                    PublicKey publicKey = RsaCardAuthenticator.decodePublicKey(activePubKeyB64);
+                    signature = RsaCardAuthenticator.signChallenge(privateKey, challenge);
+                    rsaValid = RsaCardAuthenticator.verifyChallenge(publicKey, challenge, signature);
+                }
+            } catch (GeneralSecurityException | IllegalStateException ex) {
                 cardProvider.updateVerificationFlags(id, card.isPinVerified(), false);
                 securityRepository.recordLog(id, SecurityOperation.RSA_CHALLENGE, SecurityOutcome.FORGERY_DETECTED,
                         "Lỗi khóa riêng RSA hoặc chữ ký challenge không hợp lệ.");
@@ -274,21 +293,23 @@ public final class CardCryptoService {
             }
 
             cardProvider.updateVerificationFlags(id, true, true);
-            String chipNote = readFromChip
-                    ? " (đọc trực tiếp bản mã AES " + chipBlobLen + " byte từ chip jcsl)"
+            String chipNote = verifiedOnChip
+                    ? " (trực tiếp trên chip jcsl: AES-128-CBC " + chipPlainLen + "B + RSA-1024)"
                     : "";
             String msg = outOfSync
-                    ? "Xác minh AES-GCM & RSA-2048 thành công" + chipNote
+                    ? "Xác minh AES & RSA thành công" + chipNote
                             + "! Lưu ý: Hồ sơ nhân sự (US05) mới hơn dữ liệu trên thẻ, nên đồng bộ lại."
-                    : "Xác minh AES-GCM & RSA-2048 thành công" + chipNote
+                    : "Xác minh AES & RSA thành công" + chipNote
                             + "! Dữ liệu nguyên vẹn và thẻ xác thực hợp lệ.";
             securityRepository.recordLog(id, SecurityOperation.RSA_CHALLENGE, SecurityOutcome.SUCCESS,
-                    "Xác minh toàn vẹn AES-GCM" + chipNote + " và Challenge-Response RSA-2048 thành công.");
+                    "Xác minh toàn vẹn AES" + chipNote + " và Challenge-Response RSA thành công.");
             return CryptoVerificationResult.success(
                     id,
                     decoded,
                     outOfSync,
-                    RsaCardAuthenticator.publicKeyFingerprint(profile.getRsaPublicKeyB64()),
+                    verifiedOnChip,
+                    chipCiphertextPreview,
+                    RsaCardAuthenticator.publicKeyFingerprint(activePubKeyB64),
                     toHexPrefix(challenge, 8),
                     toHexPrefix(signature, 12),
                     msg);
@@ -354,6 +375,12 @@ public final class CardCryptoService {
                 CardGateway.CardGatewayResult chipPinRes = simulatorGateway.verifyPin(id, pinCopy);
                 if (!chipPinRes.isSuccess()) {
                     return CryptoVerificationResult.rejected(id, chipPinRes.getMessage());
+                }
+                if (payload.length <= ApduSimulatorCardGateway.CHIP_PROFILE_PLAIN_MAX) {
+                    CardGateway.CardGatewayResult chipPlainRes = simulatorGateway.writeChipPlaintextProfile(id, payload);
+                    if (!chipPlainRes.isSuccess()) {
+                        return CryptoVerificationResult.rejected(id, chipPlainRes.getMessage());
+                    }
                 }
                 CardGateway.CardGatewayResult chipWriteRes = simulatorGateway.writeEncryptedProfile(
                         id, reEncrypted.getIv(), reEncrypted.getCiphertext());
@@ -543,6 +570,24 @@ public final class CardCryptoService {
                 return false;
             }
             Base64.Decoder dec = Base64.getDecoder();
+            byte[] dek = null;
+            byte[] kek = null;
+            try {
+                byte[] aad = id.getBytes(StandardCharsets.UTF_8);
+                kek = AesCardCipher.deriveKekFromPin(pinCopy, dec.decode(profOpt.get().getAesSaltB64()));
+                dek = AesCardCipher.decryptGcm(
+                        kek, dec.decode(profOpt.get().getWrappedDekIvB64()), dec.decode(profOpt.get().getWrappedDekB64()), aad);
+                byte[] plain = AesCardCipher.decryptGcm(
+                        dek, dec.decode(profOpt.get().getProfileIvB64()), dec.decode(profOpt.get().getEncryptedProfileB64()), aad);
+                if (plain.length <= ApduSimulatorCardGateway.CHIP_PROFILE_PLAIN_MAX) {
+                    simulatorGateway.writeChipPlaintextProfile(id, plain);
+                }
+            } catch (Exception ignored) {
+                // Best-effort push of plaintext for on-chip AES encryption.
+            } finally {
+                AesCardCipher.zero(kek);
+                AesCardCipher.zero(dek);
+            }
             CardGateway.CardGatewayResult writeRes = simulatorGateway.writeEncryptedProfile(
                     id,
                     dec.decode(profOpt.get().getProfileIvB64()),
@@ -655,6 +700,8 @@ public final class CardCryptoService {
         private final boolean success;
         private final boolean forgeryDetected;
         private final boolean profileOutOfSync;
+        private final boolean verifiedOnChip;
+        private final String chipCiphertextPreview;
         private final String cardId;
         private final AesCardCipher.CardProfilePayload decryptedPayload;
         private final String rsaFingerprint;
@@ -666,6 +713,8 @@ public final class CardCryptoService {
                 boolean success,
                 boolean forgeryDetected,
                 boolean profileOutOfSync,
+                boolean verifiedOnChip,
+                String chipCiphertextPreview,
                 String cardId,
                 AesCardCipher.CardProfilePayload decryptedPayload,
                 String rsaFingerprint,
@@ -675,6 +724,8 @@ public final class CardCryptoService {
             this.success = success;
             this.forgeryDetected = forgeryDetected;
             this.profileOutOfSync = profileOutOfSync;
+            this.verifiedOnChip = verifiedOnChip;
+            this.chipCiphertextPreview = chipCiphertextPreview;
             this.cardId = cardId;
             this.decryptedPayload = decryptedPayload;
             this.rsaFingerprint = rsaFingerprint;
@@ -691,18 +742,32 @@ public final class CardCryptoService {
                 String challengeHex,
                 String signatureHex,
                 String message) {
+            return success(cardId, payload, outOfSync, false, "-", rsaFingerprint, challengeHex, signatureHex, message);
+        }
+
+        public static CryptoVerificationResult success(
+                String cardId,
+                AesCardCipher.CardProfilePayload payload,
+                boolean outOfSync,
+                boolean verifiedOnChip,
+                String chipCiphertextPreview,
+                String rsaFingerprint,
+                String challengeHex,
+                String signatureHex,
+                String message) {
             return new CryptoVerificationResult(
-                    true, false, outOfSync, cardId, payload, rsaFingerprint, challengeHex, signatureHex, message);
+                    true, false, outOfSync, verifiedOnChip, chipCiphertextPreview,
+                    cardId, payload, rsaFingerprint, challengeHex, signatureHex, message);
         }
 
         public static CryptoVerificationResult forgery(String cardId, String message) {
             return new CryptoVerificationResult(
-                    false, true, false, cardId, null, "-", "-", "-", message);
+                    false, true, false, false, "-", cardId, null, "-", "-", "-", message);
         }
 
         public static CryptoVerificationResult rejected(String cardId, String message) {
             return new CryptoVerificationResult(
-                    false, false, false, cardId, null, "-", "-", "-", message);
+                    false, false, false, false, "-", cardId, null, "-", "-", "-", message);
         }
 
         public boolean isSuccess() {
@@ -715,6 +780,14 @@ public final class CardCryptoService {
 
         public boolean isProfileOutOfSync() {
             return profileOutOfSync;
+        }
+
+        public boolean isVerifiedOnChip() {
+            return verifiedOnChip;
+        }
+
+        public String getChipCiphertextPreview() {
+            return chipCiphertextPreview;
         }
 
         public String getCardId() {

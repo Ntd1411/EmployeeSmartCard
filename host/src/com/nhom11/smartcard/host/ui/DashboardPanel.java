@@ -12,9 +12,14 @@ import com.nhom11.smartcard.host.repository.AccessLogRepository;
 import com.nhom11.smartcard.host.repository.AttendanceRepository;
 import com.nhom11.smartcard.host.service.CardPhotoService;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.RenderingHints;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -61,7 +66,9 @@ public final class DashboardPanel extends JPanel {
     private final SmartCardVisualPanel featuredCard = new SmartCardVisualPanel();
     private final JLabel featuredCardTitle = new JLabel("Thẻ nhân viên nổi bật");
 
+    private final JButton navCardsBtn = new JButton("Quản lý Thẻ & Mã PIN");
     private final JButton navSecurityBtn = new JButton("Thiết bị JCSL & Bảo mật");
+    private final HealthBarChartPanel healthChart = new HealthBarChartPanel();
 
     private boolean adminScope = true;
     private String restrictedEmployeeId = null;
@@ -95,7 +102,8 @@ public final class DashboardPanel extends JPanel {
         this.adminScope = admin;
         this.restrictedEmployeeId = admin ? null : employeeId;
         featuredCardTitle.setText(admin ? "Thẻ nhân viên nổi bật" : "Thẻ nhân viên của tôi");
-        navSecurityBtn.setText(admin ? "Thiết bị JCSL & Bảo mật" : "Kiểm tra bảo mật thẻ");
+        navCardsBtn.setText(admin ? "Quản lý Thẻ & Mã PIN" : "Thẻ & Bảo mật của tôi");
+        navSecurityBtn.setText(admin ? "Thiết bị JCSL & Bảo mật" : "Tài khoản & Hồ sơ");
         rebuildKpiCards();
         refreshData();
     }
@@ -140,6 +148,7 @@ public final class DashboardPanel extends JPanel {
         table.getColumnModel().getColumn(4).setPreferredWidth(104);
         table.getColumnModel().getColumn(5).setPreferredWidth(175);
         activityCard.add(new JScrollPane(table), BorderLayout.CENTER);
+        activityCard.add(healthChart, BorderLayout.SOUTH);
 
         JPanel rightCol = new JPanel();
         rightCol.setLayout(new BoxLayout(rightCol, BoxLayout.Y_AXIS));
@@ -168,12 +177,11 @@ public final class DashboardPanel extends JPanel {
         UiTheme.stylePrimaryButton(navAccessBtn);
         navAccessBtn.addActionListener(e -> onNavigate.accept("ACCESS"));
 
-        JButton navCardsBtn = new JButton("Quản lý Thẻ & Mã PIN");
         UiTheme.styleSecondaryButton(navCardsBtn);
         navCardsBtn.addActionListener(e -> onNavigate.accept("PEOPLE_CARDS"));
 
         UiTheme.styleSecondaryButton(navSecurityBtn);
-        navSecurityBtn.addActionListener(e -> onNavigate.accept("SECURITY_DEVICE"));
+        navSecurityBtn.addActionListener(e -> onNavigate.accept(adminScope ? "SECURITY_DEVICE" : "ACCOUNT"));
 
         btnGrid.add(navAttBtn);
         btnGrid.add(navAccessBtn);
@@ -234,6 +242,19 @@ public final class DashboardPanel extends JPanel {
             kpi3Value.setText(String.valueOf(totalAtt));
             kpi4Value.setText(String.valueOf(deniedLogs));
         }
+
+        long allowCount = allLogs.stream()
+                .filter(l -> adminScope || (restrictedEmployeeId != null && restrictedEmployeeId.equals(l.getEmployeeId())))
+                .filter(l -> l.getDecision() == AccessDecision.ALLOW)
+                .count();
+        long denyCount = allLogs.stream()
+                .filter(l -> adminScope || (restrictedEmployeeId != null && restrictedEmployeeId.equals(l.getEmployeeId())))
+                .filter(l -> l.getDecision() == AccessDecision.DENY)
+                .count();
+        long activeCardCount = cards.stream().filter(c -> c.getStatus() == CardStatus.ACTIVE).count();
+        long lockedCardCount = cards.stream().filter(c -> c.getStatus() == CardStatus.LOCKED).count();
+        long revokedCardCount = cards.stream().filter(c -> c.getStatus() == CardStatus.REVOKED).count();
+        healthChart.updateMetrics(allowCount, denyCount, activeCardCount, lockedCardCount, revokedCardCount);
 
         // Update featured smart card
         VirtualCard displayCard = adminScope
@@ -342,6 +363,98 @@ public final class DashboardPanel extends JPanel {
             this.event = event;
             this.outcome = outcome;
             this.detail = detail;
+        }
+    }
+
+    private static final class HealthBarChartPanel extends JPanel {
+        private long allowCount;
+        private long denyCount;
+        private long activeCards;
+        private long lockedCards;
+        private long revokedCards;
+
+        HealthBarChartPanel() {
+            setOpaque(false);
+            setPreferredSize(new Dimension(400, 68));
+            setBorder(BorderFactory.createEmptyBorder(8, 0, 0, 0));
+        }
+
+        void updateMetrics(long allow, long deny, long active, long locked, long revoked) {
+            this.allowCount = allow;
+            this.denyCount = deny;
+            this.activeCards = active;
+            this.lockedCards = locked;
+            this.revokedCards = revoked;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+
+            int w = getWidth();
+            int mid = w / 2 - 10;
+            drawBarBlock(g2, 0, 8, mid,
+                    "Tỉ lệ kiểm soát cửa (ALLOW / DENY)",
+                    allowCount + " ALLOW · " + denyCount + " DENY",
+                    new long[] { allowCount, denyCount },
+                    new Color[] { UiTheme.SUCCESS, UiTheme.DANGER });
+
+            drawBarBlock(g2, w / 2 + 10, 8, w - (w / 2 + 10),
+                    "Phân bổ thẻ (ACTIVE / LOCKED / REVOKED)",
+                    activeCards + " / " + lockedCards + " / " + revokedCards,
+                    new long[] { activeCards, lockedCards, revokedCards },
+                    new Color[] { UiTheme.PRIMARY, UiTheme.WARNING, UiTheme.DANGER });
+            g2.dispose();
+        }
+
+        private void drawBarBlock(
+                Graphics2D g2, int x, int y, int width,
+                String title, String summary, long[] values, Color[] colors) {
+            if (width <= 40) {
+                return;
+            }
+            Font titleFont = UiTheme.resolveCrispFont(11).deriveFont(Font.BOLD);
+            Font sumFont = UiTheme.resolveCrispFont(11);
+            g2.setFont(titleFont);
+            g2.setColor(UiTheme.TEXT_PRIMARY);
+            g2.drawString(title, x, y + 12);
+
+            g2.setFont(sumFont);
+            FontMetrics fm = g2.getFontMetrics();
+            g2.setColor(UiTheme.TEXT_SECONDARY);
+            g2.drawString(summary, x + width - fm.stringWidth(summary), y + 12);
+
+            int barY = y + 22;
+            int barH = 12;
+            g2.setColor(new Color(226, 232, 240));
+            g2.fillRoundRect(x, barY, width, barH, barH, barH);
+
+            long total = 0;
+            for (long v : values) {
+                total += Math.max(0L, v);
+            }
+            if (total <= 0) {
+                return;
+            }
+            int curX = x;
+            for (int i = 0; i < values.length; i++) {
+                long v = Math.max(0L, values[i]);
+                if (v == 0) {
+                    continue;
+                }
+                int segW = (i == values.length - 1)
+                        ? Math.max(0, (x + width) - curX)
+                        : (int) Math.round((v / (double) total) * width);
+                if (segW > 0) {
+                    g2.setColor(colors[i]);
+                    g2.fillRoundRect(curX, barY, segW, barH, barH, barH);
+                    curX += segW;
+                }
+            }
         }
     }
 }

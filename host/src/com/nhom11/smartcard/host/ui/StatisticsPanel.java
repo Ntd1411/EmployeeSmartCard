@@ -133,6 +133,7 @@ public class StatisticsPanel extends JPanel {
         tableCard.add(UiTheme.createSectionHeader("Bảng tổng hợp theo nhân viên", null), BorderLayout.NORTH);
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
+        UiTheme.applyColumnWidths(table, 64, 145, 98, 70, 68, 68, 58, 62, 72, 72, 84);
         JScrollPane scrollPane = new JScrollPane(table);
         scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
         tableCard.add(scrollPane, BorderLayout.CENTER);
@@ -314,7 +315,7 @@ public class StatisticsPanel extends JPanel {
 
                 int bx = leftPad + labelW;
                 int by = cy - barH / 2;
-                g2.setColor(new Color(241, 245, 249));
+                g2.setColor(UiTheme.ZEBRA_ROW);
                 g2.fillRoundRect(bx, by, barAreaW, barH, 8, 8);
 
                 double hours = s.getTotalHours().doubleValue();
