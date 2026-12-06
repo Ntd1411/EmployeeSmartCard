@@ -287,7 +287,11 @@ public final class EmployeeManagementPanel extends JPanel {
             rightPanel.add(photoCard);
         }
 
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableCard, rightPanel);
+        JPanel rightWrap = new JPanel(new BorderLayout());
+        rightWrap.setOpaque(false);
+        rightWrap.add(rightPanel, BorderLayout.NORTH);
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableCard, rightWrap);
         split.setResizeWeight(0.60);
         split.setOpaque(false);
         split.setBorder(null);

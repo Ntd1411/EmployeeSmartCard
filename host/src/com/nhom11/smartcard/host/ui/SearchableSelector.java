@@ -61,7 +61,7 @@ public final class SearchableSelector<T> extends JPanel {
     private final CardLayout cardLayout = new CardLayout();
     private final JComboBox<T> standardCombo = new JComboBox<>();
     private final JTextField searchField = new JTextField();
-    private final JButton dropBtn = new JButton("▾");
+    private final JButton dropBtn = new JButton(UiTheme.createChevronDownIcon(UiTheme.TEXT_SECONDARY));
     private final JPopupMenu popup = new JPopupMenu();
     private final DefaultListModel<T> listModel = new DefaultListModel<>();
     private final JList<T> resultList = new JList<>(listModel);

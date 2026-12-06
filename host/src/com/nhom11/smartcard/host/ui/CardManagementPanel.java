@@ -351,10 +351,16 @@ public final class CardManagementPanel extends JPanel {
         rightCol.add(detailBox);
         if (photoWidget != null) {
             rightCol.add(Box.createVerticalStrut(10));
-            rightCol.add(photoWidget);
+            JPanel photoCard = UiTheme.createCardPanel(new BorderLayout());
+            photoCard.add(photoWidget, BorderLayout.CENTER);
+            rightCol.add(photoCard);
         }
 
-        JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftStack, rightCol);
+        JPanel rightWrap = new JPanel(new BorderLayout());
+        rightWrap.setOpaque(false);
+        rightWrap.add(rightCol, BorderLayout.NORTH);
+
+        JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftStack, rightWrap);
         mainSplit.setResizeWeight(0.66);
         mainSplit.setOpaque(false);
         mainSplit.setBorder(null);

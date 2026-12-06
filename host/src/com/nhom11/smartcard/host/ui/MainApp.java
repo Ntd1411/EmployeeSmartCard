@@ -257,9 +257,38 @@ public class MainApp {
         modeBadge.setFont(modeBadge.getFont().deriveFont(Font.BOLD, 12.5f));
         modeBadge.setForeground(UiTheme.COLOR_NEUTRAL_FG);
 
-        JLabel apduTraceLabel = new JLabel("APDU trace: Đang chạy chế độ Thẻ ảo nội bộ.");
-        apduTraceLabel.setFont(new Font(Font.MONOSPACED, Font.BOLD, 12));
-        apduTraceLabel.setForeground(new Color(56, 189, 248));
+        javax.swing.JTextArea apduTraceArea = new javax.swing.JTextArea(12, 80);
+        apduTraceArea.setEditable(false);
+        apduTraceArea.setLineWrap(true);
+        apduTraceArea.setWrapStyleWord(true);
+        apduTraceArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        apduTraceArea.setBackground(new Color(15, 23, 42));
+        apduTraceArea.setForeground(new Color(56, 189, 248));
+        apduTraceArea.setCaretColor(new Color(56, 189, 248));
+        apduTraceArea.setBorder(BorderFactory.createEmptyBorder(4, 2, 4, 2));
+
+        final String[] lastTraceLine = { "" };
+        java.util.function.Consumer<String> appendApduTrace = line -> {
+            if (line == null || line.isBlank() || line.equals(lastTraceLine[0])) {
+                return;
+            }
+            lastTraceLine[0] = line;
+            String ts = java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss"));
+            if (apduTraceArea.getLineCount() > 200) {
+                try {
+                    int endOfFirst = apduTraceArea.getLineEndOffset(50);
+                    apduTraceArea.replaceRange("", 0, endOfFirst);
+                } catch (Exception ignored) {
+                    // keep existing buffer
+                }
+            }
+            if (apduTraceArea.getDocument().getLength() > 0) {
+                apduTraceArea.append("\n");
+            }
+            apduTraceArea.append("[" + ts + "] " + line);
+            apduTraceArea.setCaretPosition(apduTraceArea.getDocument().getLength());
+        };
+        appendApduTrace.accept("> [VIRTUAL] Đang chạy chế độ Thẻ ảo nội bộ.");
 
         JLabel apduFooterLabel = new JLabel("Đang chạy chế độ Thẻ ảo nội bộ.");
         apduFooterLabel.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
@@ -268,11 +297,11 @@ public class MainApp {
         Runnable updateSimulatorTrace = () -> {
             if (apduGateway.isConnected()) {
                 String summary = apduGateway.getLastApduSummary();
-                apduTraceLabel.setText("> " + summary);
+                appendApduTrace.accept("> " + summary);
                 apduFooterLabel.setText(summary);
             } else {
                 String msg = "Đang chạy chế độ Thẻ ảo nội bộ.";
-                apduTraceLabel.setText("> [VIRTUAL] " + msg);
+                appendApduTrace.accept("> [VIRTUAL] " + msg);
                 apduFooterLabel.setText(msg);
             }
         };
@@ -794,7 +823,7 @@ public class MainApp {
         JPanel deviceSystemPanel = buildDeviceSystemPanel(
                 hostField, portField, pinField,
                 deployBtn, connectBtn, verifyPinBtn, readChipBtn, disconnectBtn,
-                securityCheck, resetSeedBtn, modeBadge, apduTraceLabel, db.getDbFile().toString());
+                securityCheck, resetSeedBtn, modeBadge, apduTraceArea, db.getDbFile().toString());
 
         deviceStatusPill.addMouseListener(new MouseAdapter() {
             @Override
@@ -908,7 +937,7 @@ public class MainApp {
                         switchableGateway.useDelegate(virtualGateway);
                         setVirtualPill.run();
                         String msg = "JCSL chưa sẵn sàng (" + host + ":" + port + ") — đang dùng Thẻ ảo nội bộ.";
-                        apduTraceLabel.setText("> [VIRTUAL] " + msg);
+                        appendApduTrace.accept("> [VIRTUAL] " + msg);
                         apduFooterLabel.setText(msg);
                     }
                 }
@@ -1863,7 +1892,7 @@ public class MainApp {
             JCheckBox securityCheck,
             JButton resetSeedBtn,
             JLabel modeBadge,
-            JLabel apduTraceLabel,
+            javax.swing.JTextArea apduTraceArea,
             String dbFilePath) {
         JPanel wrapper = new JPanel(new BorderLayout(14, 14));
         wrapper.setBackground(UiTheme.APP_BG);
@@ -1915,7 +1944,7 @@ public class MainApp {
         jcslForm.add(jcslActions, gbc);
 
         gbc.gridy = 2;
-        jcslForm.add(createApduTerminalBox(apduTraceLabel), gbc);
+        jcslForm.add(createApduTerminalBox(apduTraceArea), gbc);
 
         jcslCard.add(jcslForm, BorderLayout.CENTER);
 
@@ -1943,11 +1972,11 @@ public class MainApp {
         stack.add(Box.createVerticalStrut(14));
         stack.add(sysCard);
 
-        wrapper.add(stack, BorderLayout.NORTH);
+        wrapper.add(UiTheme.wrapScrollablePage(stack), BorderLayout.CENTER);
         return wrapper;
     }
 
-    private static JPanel createApduTerminalBox(JLabel traceLabel) {
+    private static JPanel createApduTerminalBox(javax.swing.JTextArea traceArea) {
         JPanel term = new JPanel(new BorderLayout(0, 6)) {
             @Override
             protected void paintComponent(Graphics g) {
@@ -1988,14 +2017,30 @@ public class MainApp {
         };
         dots.setOpaque(false);
 
-        JLabel title = new JLabel("APDU TERMINAL TRACE");
-        title.setFont(title.getFont().deriveFont(Font.BOLD, 10f));
+        JLabel title = new JLabel("APDU TERMINAL TRACE (Lịch sử lệnh giao tiếp chip / thẻ ảo)");
+        title.setFont(title.getFont().deriveFont(Font.BOLD, 10.5f));
         title.setForeground(new Color(148, 163, 184));
+
+        JButton clearBtn = new JButton("Xóa log");
+        clearBtn.setFont(clearBtn.getFont().deriveFont(Font.BOLD, 10.5f));
+        clearBtn.setFocusPainted(false);
+        clearBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        clearBtn.putClientProperty("FlatLaf.style",
+                "background: #1E293B; foreground: #CBD5E1; borderColor: #334155; hoverBackground: #334155; margin: 2,8,2,8");
+        clearBtn.addActionListener(e -> traceArea.setText(""));
+
         head.add(dots, BorderLayout.WEST);
         head.add(title, BorderLayout.CENTER);
+        head.add(clearBtn, BorderLayout.EAST);
+
+        javax.swing.JScrollPane sp = new javax.swing.JScrollPane(traceArea);
+        sp.setBorder(BorderFactory.createEmptyBorder());
+        sp.getViewport().setBackground(new Color(15, 23, 42));
+        sp.setPreferredSize(new Dimension(600, 220));
+        sp.getVerticalScrollBar().setUnitIncrement(16);
 
         term.add(head, BorderLayout.NORTH);
-        term.add(traceLabel, BorderLayout.CENTER);
+        term.add(sp, BorderLayout.CENTER);
         return term;
     }
 

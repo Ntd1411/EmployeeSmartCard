@@ -60,7 +60,10 @@ public final class EmployeePhotoWidget extends JPanel {
 
         JPanel body = new JPanel(new BorderLayout(14, 8));
         body.setOpaque(false);
-        body.add(previewFrame, BorderLayout.WEST);
+        JPanel previewWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        previewWrap.setOpaque(false);
+        previewWrap.add(previewFrame);
+        body.add(previewWrap, BorderLayout.WEST);
 
         JPanel right = new JPanel(new BorderLayout(4, 10));
         right.setOpaque(false);
@@ -148,9 +151,12 @@ public final class EmployeePhotoWidget extends JPanel {
         private String emptyText = "Chưa có ảnh";
 
         PhotoFramePanel() {
-            setOpaque(false);
-            setPreferredSize(new Dimension(PREVIEW_W + 10, PREVIEW_H + 10));
-            setMinimumSize(new Dimension(PREVIEW_W + 10, PREVIEW_H + 10));
+            setOpaque(true);
+            setBackground(UiTheme.CARD_BG);
+            Dimension fixed = new Dimension(PREVIEW_W + 10, PREVIEW_H + 10);
+            setPreferredSize(fixed);
+            setMinimumSize(fixed);
+            setMaximumSize(fixed);
         }
 
         void setPhoto(Image image, String emptyText) {
