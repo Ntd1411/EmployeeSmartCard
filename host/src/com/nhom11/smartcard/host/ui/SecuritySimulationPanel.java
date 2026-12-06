@@ -17,18 +17,18 @@ import java.awt.GridLayout;
 import java.awt.Insets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
-import javax.swing.JSplitPane;
 import javax.swing.JTable;
+import javax.swing.SortOrder;
 import javax.swing.table.DefaultTableModel;
 
 /**
@@ -42,7 +42,10 @@ public final class SecuritySimulationPanel extends JPanel {
     private final CardCryptoService cryptoService;
     private final Runnable onSecurityStateChanged;
 
-    private final JComboBox<CardOption> cardCombo = new JComboBox<>();
+    private final SearchableSelector<CardOption> cardCombo = new SearchableSelector<>(
+            opt -> opt.card.getCardId(),
+            CardOption::toString,
+            260);
     private final JPasswordField pinField = new JPasswordField(10);
     private final JPanel adminToolsPanel = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
 
@@ -72,11 +75,15 @@ public final class SecuritySimulationPanel extends JPanel {
         setBackground(UiTheme.APP_BG);
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
-        add(buildControlPanel(), BorderLayout.NORTH);
-        add(buildCenterArea(), BorderLayout.CENTER);
         statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
         UiTheme.setNeutralBanner(statusBanner, "Chọn thẻ, nhập PIN và nhấn 'Xác minh AES & RSA'.");
-        add(statusBanner, BorderLayout.SOUTH);
+        add(statusBanner, BorderLayout.NORTH);
+
+        JPanel pageBody = new JPanel(new BorderLayout(0, 10));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(buildControlPanel(), BorderLayout.NORTH);
+        pageBody.add(buildCenterArea(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         refreshData();
     }
@@ -85,6 +92,7 @@ public final class SecuritySimulationPanel extends JPanel {
     public void setScope(boolean admin, String employeeId) {
         this.adminScope = admin;
         this.restrictedEmployeeId = admin ? null : employeeId;
+        cardCombo.setSearchable(admin);
         adminToolsPanel.setVisible(admin);
         pinField.setText("");
         if (!admin && employeeId == null) {
@@ -100,25 +108,20 @@ public final class SecuritySimulationPanel extends JPanel {
 
     /** Reloads card selector, cryptographic inspection, and audit logs. */
     public void refreshData() {
-        CardOption prev = (CardOption) cardCombo.getSelectedItem();
+        CardOption prev = cardCombo.getSelectedItem();
         String prevId = prev == null ? null : prev.card.getCardId();
 
-        cardCombo.removeAllItems();
+        List<CardOption> options = new ArrayList<>();
         for (VirtualCard vc : cardProvider.findAll()) {
             if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(vc.getEmployeeId()))) {
                 continue;
             }
             Employee emp = employeeProvider.findById(vc.getEmployeeId()).orElse(null);
-            cardCombo.addItem(new CardOption(vc, emp));
+            options.add(new CardOption(vc, emp));
         }
-
+        cardCombo.setItems(options);
         if (prevId != null) {
-            for (int i = 0; i < cardCombo.getItemCount(); i++) {
-                if (prevId.equals(cardCombo.getItemAt(i).card.getCardId())) {
-                    cardCombo.setSelectedIndex(i);
-                    break;
-                }
-            }
+            cardCombo.selectByPredicate(opt -> prevId.equals(opt.card.getCardId()));
         }
         updateInspectionView();
     }
@@ -132,7 +135,6 @@ public final class SecuritySimulationPanel extends JPanel {
         wrapper.setLayout(new BoxLayout(wrapper, BoxLayout.Y_AXIS));
         wrapper.setOpaque(false);
 
-        UiTheme.styleField(cardCombo, 240);
         UiTheme.styleField(pinField, 120);
 
         JPanel row1 = new JPanel(new GridBagLayout());
@@ -148,7 +150,7 @@ public final class SecuritySimulationPanel extends JPanel {
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
-        cardCombo.addActionListener(e -> updateInspectionView());
+        cardCombo.addSelectionListener(this::updateInspectionView);
         row1.add(cardCombo, gbc);
 
         gbc.gridx = 2;
@@ -184,10 +186,11 @@ public final class SecuritySimulationPanel extends JPanel {
 
         adminToolsPanel.setOpaque(false);
         adminToolsPanel.add(new JLabel("Kịch bản kiểm thử (Admin):"));
+        // Increasing danger order left -> right: Safe Restore -> Warning -> Danger
+        adminToolsPanel.add(syncBtn);
         adminToolsPanel.add(rsaForgeryBtn);
         adminToolsPanel.add(aesTamperBtn);
         adminToolsPanel.add(swapAttackBtn);
-        adminToolsPanel.add(syncBtn);
 
         wrapper.add(row1);
         wrapper.add(adminToolsPanel);
@@ -195,7 +198,10 @@ public final class SecuritySimulationPanel extends JPanel {
         return card;
     }
 
-    private JSplitPane buildCenterArea() {
+    private JPanel buildCenterArea() {
+        JPanel stack = new JPanel(new BorderLayout(0, 10));
+        stack.setOpaque(false);
+
         JPanel topDetails = new JPanel(new GridLayout(1, 2, 12, 0));
         topDetails.setOpaque(false);
 
@@ -226,18 +232,16 @@ public final class SecuritySimulationPanel extends JPanel {
         topDetails.setPreferredSize(new Dimension(900, 152));
 
         UiTheme.styleTable(logTable);
+        UiTheme.enableTableSorting(logTable, 0, SortOrder.DESCENDING, "Chi tiết");
         UiTheme.applyColumnWidths(logTable, 140, 88, 130, 96, 440);
         JPanel logCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
         logCard.add(UiTheme.createSectionHeader("Nhật ký kiểm tra bảo mật AES/RSA & phát hiện giả mạo", null), BorderLayout.NORTH);
-        JScrollPane logScroll = new JScrollPane(logTable);
-        logScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        JScrollPane logScroll = UiTheme.createTableScrollPane(logTable, 10);
         logCard.add(logScroll, BorderLayout.CENTER);
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, centerTopWithPipeline(topDetails), logCard);
-        split.setResizeWeight(0.38);
-        split.setOpaque(false);
-        split.setBorder(null);
-        return split;
+        stack.add(centerTopWithPipeline(topDetails), BorderLayout.NORTH);
+        stack.add(logCard, BorderLayout.CENTER);
+        return stack;
     }
 
     private JPanel centerTopWithPipeline(JPanel topDetails) {

@@ -22,11 +22,16 @@ import java.awt.RenderingHints;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.text.Collator;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.swing.BorderFactory;
 import javax.swing.Icon;
 import javax.swing.JButton;
@@ -36,6 +41,10 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JViewport;
+import javax.swing.RowSorter;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.Scrollable;
+import javax.swing.SortOrder;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -45,6 +54,8 @@ import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
+import javax.swing.table.TableModel;
+import javax.swing.table.TableRowSorter;
 
 /**
  * Shared formatting, Enterprise Navy & Slate palette, and visual helpers across all Swing panels.
@@ -218,6 +229,9 @@ final class UiTheme {
         if (comp == null) {
             return;
         }
+        if (comp instanceof JComponent jc && Boolean.TRUE.equals(jc.getClientProperty("uiKeepDarkSurface"))) {
+            return;
+        }
         Color bg = comp.getBackground();
         if (bg != null) {
             if (bg.equals(oldAppBg)) {
@@ -242,6 +256,8 @@ final class UiTheme {
                 styleSecondaryButton(btn);
             } else if ("flip".equals(variant)) {
                 applyFlipButtonStyle(btn);
+            } else if ("iconTool".equals(variant)) {
+                styleIconToolButton(btn);
             }
         } else if (comp instanceof JLabel lbl) {
             Object semantic = lbl.getClientProperty("bannerSemantic");
@@ -255,7 +271,11 @@ final class UiTheme {
         } else if (comp instanceof JTable table) {
             styleTable(table);
         } else if (comp instanceof JViewport vp) {
-            vp.setBackground(CARD_BG);
+            if (Boolean.TRUE.equals(vp.getClientProperty("uiPageViewport"))) {
+                vp.setBackground(APP_BG);
+            } else {
+                vp.setBackground(CARD_BG);
+            }
         }
         if (comp instanceof Container container) {
             for (Component child : container.getComponents()) {
@@ -718,7 +738,8 @@ final class UiTheme {
                 || lower.equals("đang làm việc")
                 || lower.startsWith("đã xác thực") || lower.startsWith("đủ ca")
                 || lower.startsWith("hợp lệ") || lower.startsWith("cho phép")
-                || lower.startsWith("đang làm việc")) {
+                || lower.startsWith("đang làm việc")
+                || lower.contains("cấp tạm")) {
             return BadgeTone.ALLOW;
         }
         if (lower.equals("revoked") || lower.equals("deny") || lower.equals("fail")
@@ -728,7 +749,8 @@ final class UiTheme {
                 || lower.equals("khóa pin")
                 || lower.startsWith("khóa pin") || lower.startsWith("bị khóa")
                 || lower.startsWith("từ chối") || lower.startsWith("không hợp lệ")
-                || lower.contains("thu hồi")) {
+                || lower.contains("thu hồi")
+                || lower.contains("cấm tạm")) {
             return BadgeTone.DENY;
         }
         if (lower.equals("locked") || lower.equals("check_out")
@@ -980,5 +1002,231 @@ final class UiTheme {
             }
             dim.height += rowHeight;
         }
+    }
+
+    private static final Pattern LEADING_NUMBER = Pattern.compile(
+            "^\\s*(-?\\d+(?:[.,]\\d+)?)\\s*(?:giờ|phút|ngày|lượt|ca|%|/.*)?\\s*$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    private static final Pattern ISO_DATE_PREFIX = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}.*$");
+    private static final Collator VI_COLLATOR = createVietnameseCollator();
+
+    private static Collator createVietnameseCollator() {
+        Collator c = Collator.getInstance(Locale.forLanguageTag("vi-VN"));
+        c.setStrength(Collator.SECONDARY);
+        return c;
+    }
+
+    static final Comparator<Object> SMART_COMPARATOR = (o1, o2) -> {
+        if (o1 == o2) {
+            return 0;
+        }
+        String s1 = o1 == null ? "" : o1.toString().trim();
+        String s2 = o2 == null ? "" : o2.toString().trim();
+        boolean e1 = s1.isEmpty() || "-".equals(s1);
+        boolean e2 = s2.isEmpty() || "-".equals(s2);
+        if (e1 && e2) {
+            return 0;
+        }
+        if (e1) {
+            return 1;
+        }
+        if (e2) {
+            return -1;
+        }
+        if (o1 instanceof Number n1 && o2 instanceof Number n2) {
+            return Double.compare(n1.doubleValue(), n2.doubleValue());
+        }
+        if (o1 instanceof Boolean b1 && o2 instanceof Boolean b2) {
+            return Boolean.compare(b1, b2);
+        }
+        Matcher m1 = LEADING_NUMBER.matcher(s1);
+        Matcher m2 = LEADING_NUMBER.matcher(s2);
+        if (m1.matches() && m2.matches()) {
+            try {
+                double d1 = Double.parseDouble(m1.group(1).replace(',', '.'));
+                double d2 = Double.parseDouble(m2.group(1).replace(',', '.'));
+                int cmp = Double.compare(d1, d2);
+                if (cmp != 0) {
+                    return cmp;
+                }
+            } catch (NumberFormatException ignored) {
+                // fall through to string comparison
+            }
+        }
+        if (ISO_DATE_PREFIX.matcher(s1).matches() && ISO_DATE_PREFIX.matcher(s2).matches()) {
+            return s1.compareTo(s2);
+        }
+        return VI_COLLATOR.compare(s1, s2);
+    };
+
+    /**
+     * Enables column-header sorting on a JTable with smart numeric/date/Vietnamese comparators,
+     * excluding descriptive columns (notes/reasons/details) and applying a default sort order.
+     */
+    static void enableTableSorting(
+            JTable table,
+            int defaultSortColumn,
+            SortOrder defaultOrder,
+            String... nonSortableHeaders) {
+        TableModel model = table.getModel();
+        TableRowSorter<TableModel> sorter = new TableRowSorter<>(model);
+        for (int col = 0; col < model.getColumnCount(); col++) {
+            String header = model.getColumnName(col);
+            boolean excluded = false;
+            if (nonSortableHeaders != null) {
+                for (String ex : nonSortableHeaders) {
+                    if (ex != null && ex.equalsIgnoreCase(header)) {
+                        excluded = true;
+                        break;
+                    }
+                }
+            }
+            if (excluded) {
+                sorter.setSortable(col, false);
+            } else {
+                sorter.setComparator(col, SMART_COMPARATOR);
+            }
+        }
+        if (defaultSortColumn >= 0 && defaultSortColumn < model.getColumnCount() && defaultOrder != null) {
+            sorter.setSortKeys(List.of(new RowSorter.SortKey(defaultSortColumn, defaultOrder)));
+        }
+        table.setRowSorter(sorter);
+    }
+
+    /**
+     * Configures a table scroll pane so at least {@code visibleRows} rows are comfortably visible
+     * while keeping internal vertical scrolling intact.
+     */
+    static JScrollPane createTableScrollPane(JTable table, int visibleRows) {
+        int rowHeight = Math.max(24, table.getRowHeight());
+        int headerHeight = 38;
+        int viewportH = visibleRows * rowHeight;
+        table.setPreferredScrollableViewportSize(new Dimension(
+                Math.max(400, table.getPreferredScrollableViewportSize().width),
+                viewportH));
+        JScrollPane sp = new JScrollPane(table);
+        sp.setBorder(BorderFactory.createLineBorder(CARD_BORDER));
+        sp.getVerticalScrollBar().setUnitIncrement(16);
+        int paneH = viewportH + headerHeight;
+        sp.setPreferredSize(new Dimension(sp.getPreferredSize().width, paneH));
+        sp.setMinimumSize(new Dimension(200, Math.min(paneH, 6 * rowHeight + headerHeight)));
+        return sp;
+    }
+
+    /**
+     * Wraps a vertical page container inside a borderless vertical-only scroll pane
+     * whose viewport width is tracked automatically so children never clip horizontally.
+     */
+    static JScrollPane wrapScrollablePage(JComponent content) {
+        JPanel wrapper = new ScrollableWidthPanel(new BorderLayout());
+        wrapper.setBackground(APP_BG);
+        wrapper.add(content, BorderLayout.NORTH);
+        JScrollPane scroll = new JScrollPane(
+                wrapper,
+                ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
+                ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(APP_BG);
+        scroll.getViewport().putClientProperty("uiPageViewport", Boolean.TRUE);
+        scroll.getVerticalScrollBar().setUnitIncrement(18);
+        return scroll;
+    }
+
+    static void styleIconToolButton(JButton btn) {
+        btn.putClientProperty("uiButtonVariant", "iconTool");
+        if (darkMode) {
+            applyButtonStyle(btn,
+                    "background: #1E293B; foreground: #E2E8F0; borderColor: #475569; hoverBackground: #334155; pressedBackground: #475569",
+                    CARD_BG, TEXT_PRIMARY);
+        } else {
+            applyButtonStyle(btn,
+                    "background: #F8FAFC; foreground: #475569; borderColor: #CBD5E1; hoverBackground: #E2E8F0; pressedBackground: #CBD5E1",
+                    new Color(248, 250, 252), TEXT_SECONDARY);
+        }
+    }
+
+    private static final class ScrollableWidthPanel extends JPanel implements Scrollable {
+        ScrollableWidthPanel(LayoutManager layout) {
+            super(layout);
+        }
+
+        @Override
+        public Dimension getPreferredScrollableViewportSize() {
+            return getPreferredSize();
+        }
+
+        @Override
+        public int getScrollableUnitIncrement(java.awt.Rectangle visibleRect, int orientation, int direction) {
+            return 18;
+        }
+
+        @Override
+        public int getScrollableBlockIncrement(java.awt.Rectangle visibleRect, int orientation, int direction) {
+            return Math.max(60, visibleRect.height - 40);
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportWidth() {
+            return true;
+        }
+
+        @Override
+        public boolean getScrollableTracksViewportHeight() {
+            return false;
+        }
+    }
+
+    static Icon createCalendarIcon(Color color) {
+        return new Icon() {
+            @Override
+            public int getIconWidth() {
+                return 14;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return 14;
+            }
+
+            @Override
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(color);
+                g2.setStroke(new BasicStroke(1.3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.drawRoundRect(x + 1, y + 3, 11, 10, 2, 2);
+                g2.drawLine(x + 1, y + 6, x + 12, y + 6);
+                g2.drawLine(x + 4, y + 1, x + 4, y + 4);
+                g2.drawLine(x + 9, y + 1, x + 9, y + 4);
+                g2.fillRect(x + 4, y + 8, 2, 2);
+                g2.fillRect(x + 8, y + 8, 2, 2);
+                g2.dispose();
+            }
+        };
+    }
+
+    static Icon createChevronDownIcon(Color color) {
+        return new Icon() {
+            @Override
+            public int getIconWidth() {
+                return 10;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return 10;
+            }
+
+            @Override
+            public void paintIcon(Component c, Graphics g, int x, int y) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(color);
+                g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g2.drawLine(x + 1, y + 3, x + 5, y + 7);
+                g2.drawLine(x + 5, y + 7, x + 9, y + 3);
+                g2.dispose();
+            }
+        };
     }
 }

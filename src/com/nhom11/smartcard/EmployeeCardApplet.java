@@ -240,9 +240,9 @@ public class EmployeeCardApplet extends Applet {
 
         if (!pinConfigured) {
             pin.update(DEFAULT_DEV_PIN, (short) 0, (byte) DEFAULT_DEV_PIN.length);
-            initDekWithPin(DEFAULT_DEV_PIN, (short) 0, (short) DEFAULT_DEV_PIN.length);
+            initDekWithPin(DEFAULT_DEV_PIN, (short) 0, (short) DEFAULT_DEV_PIN.length, false);
         } else {
-            initDekWithPin(bArray, initPinOff, initPinLen);
+            initDekWithPin(bArray, initPinOff, initPinLen, false);
         }
 
         if (aidLen > (short) 0 && (short) (aidOffset + aidLen) <= end) {
@@ -511,7 +511,7 @@ public class EmployeeCardApplet extends Applet {
         photoExpected = (short) 0;
         JCSystem.commitTransaction();
 
-        initDekWithPin(buf, (short) (ISO7816.OFFSET_CDATA + 1), newLen);
+        initDekWithPin(buf, (short) (ISO7816.OFFSET_CDATA + 1), newLen, true);
         dekKey.clearKey();
         transientFlags[FLAG_DEK_UNLOCKED] = false;
         Util.arrayFillNonAtomic(buf, ISO7816.OFFSET_CDATA, lc, (byte) 0);
@@ -1255,7 +1255,7 @@ public class EmployeeCardApplet extends Applet {
         apdu.setOutgoingAndSend((short) 0, (short) 2);
     }
 
-    private void initDekWithPin(byte[] pinBuf, short pinOff, short pinLen) {
+    private void initDekWithPin(byte[] pinBuf, short pinOff, short pinLen, boolean useTransaction) {
         rng.generateData(transientBuf, (short) 32, AES_KEY_SIZE);   // raw DEK -> 32..47
         rng.generateData(transientBuf, (short) 48, SALT_SIZE);      // salt    -> 48..63
         rng.generateData(transientBuf, (short) 64, AES_BLOCK_SIZE); // wrap IV -> 64..79
@@ -1263,11 +1263,17 @@ public class EmployeeCardApplet extends Applet {
         aesCbcCipher.init(kekKey, Cipher.MODE_ENCRYPT, transientBuf, (short) 64, AES_BLOCK_SIZE);
         aesCbcCipher.doFinal(transientBuf, (short) 32, AES_KEY_SIZE, transientBuf, (short) 80);
 
-        JCSystem.beginTransaction();
-        Util.arrayCopy(transientBuf, (short) 48, pinSalt, (short) 0, SALT_SIZE);
-        Util.arrayCopy(transientBuf, (short) 64, wrappedDekIv, (short) 0, AES_BLOCK_SIZE);
-        Util.arrayCopy(transientBuf, (short) 80, wrappedDek, (short) 0, AES_KEY_SIZE);
-        JCSystem.commitTransaction();
+        if (useTransaction) {
+            JCSystem.beginTransaction();
+            Util.arrayCopy(transientBuf, (short) 48, pinSalt, (short) 0, SALT_SIZE);
+            Util.arrayCopy(transientBuf, (short) 64, wrappedDekIv, (short) 0, AES_BLOCK_SIZE);
+            Util.arrayCopy(transientBuf, (short) 80, wrappedDek, (short) 0, AES_KEY_SIZE);
+            JCSystem.commitTransaction();
+        } else {
+            Util.arrayCopyNonAtomic(transientBuf, (short) 48, pinSalt, (short) 0, SALT_SIZE);
+            Util.arrayCopyNonAtomic(transientBuf, (short) 64, wrappedDekIv, (short) 0, AES_BLOCK_SIZE);
+            Util.arrayCopyNonAtomic(transientBuf, (short) 80, wrappedDek, (short) 0, AES_KEY_SIZE);
+        }
 
         kekKey.clearKey();
         Util.arrayFillNonAtomic(transientBuf, (short) 0, TRANSIENT_BUF_SIZE, (byte) 0);

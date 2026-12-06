@@ -20,7 +20,9 @@ import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -32,6 +34,7 @@ import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SortOrder;
 import javax.swing.table.DefaultTableModel;
 
 /** Local account & profile panel. Authentication is not card-side security. */
@@ -46,7 +49,7 @@ public final class AccountPanel extends JPanel {
     private final JLabel sessionLabel = new JLabel();
     private final DefaultTableModel model = UiTheme.readOnlyTableModel("Tài khoản", "Vai trò", "Mã nhân viên gắn kết");
     private final JTable table = new JTable(model);
-    private final JScrollPane tableScroll = new JScrollPane(table);
+    private final JScrollPane tableScroll;
     private final JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
 
     private final JPanel userProfileCard = UiTheme.createCardPanel(new BorderLayout(18, 10));
@@ -60,15 +63,14 @@ public final class AccountPanel extends JPanel {
     private final SmartCardVisualPanel ownCardVisual = new SmartCardVisualPanel();
     private final JPanel ownCardWrap = new JPanel(new BorderLayout(0, 4));
 
-    private final JPanel photoSection = new JPanel(new BorderLayout(6, 6));
-    private final JPanel adminCardPickerRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-    private final JComboBox<CardPhotoOption> adminCardCombo = new JComboBox<>();
-    private final EmployeePhotoWidget photoWidget;
+    private final JPanel passwordCard = UiTheme.createCardPanel(new BorderLayout(0, 10));
+    private final JPasswordField currentPassField = new JPasswordField(18);
+    private final JPasswordField newPassField = new JPasswordField(18);
+    private final JPasswordField confirmPassField = new JPasswordField(18);
+    private final JLabel passwordStatusLabel = new JLabel(" ");
 
     private final JButton setup = new JButton("Tạo quản trị viên đầu tiên");
     private final JButton login = new JButton("Đăng nhập");
-    private final JButton changePass = new JButton("Đổi mật khẩu");
-    private final JButton logout = new JButton("Đăng xuất");
     private final JButton add = new JButton("Tạo tài khoản");
     private final JButton edit = new JButton("Sửa tài khoản");
     private final JButton delete = new JButton("Xóa tài khoản");
@@ -93,7 +95,6 @@ public final class AccountPanel extends JPanel {
         this.cards = cards;
         this.photoService = photoService;
         this.onSessionChanged = onSessionChanged;
-        this.photoWidget = photoService != null ? new EmployeePhotoWidget(photoService, onGatewayActivity) : null;
 
         setLayout(new BorderLayout(12, 12));
         setBackground(UiTheme.APP_BG);
@@ -103,16 +104,13 @@ public final class AccountPanel extends JPanel {
         sessionLabel.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 8));
         UiTheme.stylePrimaryButton(setup);
         UiTheme.stylePrimaryButton(login);
-        UiTheme.styleSecondaryButton(changePass);
-        UiTheme.styleSecondaryButton(logout);
         UiTheme.stylePrimaryButton(add);
         UiTheme.styleSecondaryButton(edit);
         UiTheme.styleDangerButton(delete);
+        // CRUD + increasing danger order left -> right (Logout lives in Sidebar)
         actions.add(sessionLabel);
         actions.add(setup);
         actions.add(login);
-        actions.add(changePass);
-        actions.add(logout);
         actions.add(add);
         actions.add(edit);
         actions.add(delete);
@@ -153,51 +151,26 @@ public final class AccountPanel extends JPanel {
         userProfileCard.add(ownCardWrap, BorderLayout.EAST);
 
         UiTheme.styleTable(table);
-        tableScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        UiTheme.enableTableSorting(table, 0, SortOrder.ASCENDING);
+        tableScroll = UiTheme.createTableScrollPane(table, 10);
         tableCard.add(UiTheme.createSectionHeader(
                 "Danh sách tài khoản hệ thống",
                 "Quản lý phân quyền ADMIN / USER và mã nhân viên gắn kết"), BorderLayout.NORTH);
         tableCard.add(tableScroll, BorderLayout.CENTER);
 
-        if (photoWidget != null) {
-            photoSection.setOpaque(false);
-            adminCardPickerRow.setOpaque(false);
-            JLabel pickerLbl = new JLabel("Chọn thẻ để xem / nạp ảnh:");
-            pickerLbl.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
-            adminCardPickerRow.add(pickerLbl);
-            adminCardCombo.addActionListener(e -> {
-                if (accounts.isAdmin()) {
-                    CardPhotoOption opt = (CardPhotoOption) adminCardCombo.getSelectedItem();
-                    photoWidget.setTargetCard(opt == null ? null : opt.cardId, true);
-                }
-            });
-            adminCardPickerRow.add(adminCardCombo);
-            JPanel photoCard = UiTheme.createCardPanel(new BorderLayout(6, 6));
-            UiTheme.styleField(adminCardCombo, 260);
-            photoCard.add(adminCardPickerRow, BorderLayout.NORTH);
-            photoCard.add(photoWidget, BorderLayout.CENTER);
-            photoSection.add(photoCard, BorderLayout.CENTER);
-        }
+        buildPasswordCard();
 
         JPanel center = new JPanel(new BorderLayout(10, 10));
         center.setOpaque(false);
         center.add(userProfileCard, BorderLayout.NORTH);
         center.add(tableCard, BorderLayout.CENTER);
-        if (photoWidget != null) {
-            center.add(photoSection, BorderLayout.SOUTH);
-        }
+        center.add(passwordCard, BorderLayout.SOUTH);
 
         add(actions, BorderLayout.NORTH);
-        add(center, BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(center), BorderLayout.CENTER);
 
         setup.addActionListener(e -> credentials(true));
         login.addActionListener(e -> credentials(false));
-        changePass.addActionListener(e -> changeOwnPasswordDialog());
-        logout.addActionListener(e -> {
-            accounts.logout();
-            refresh();
-            onSessionChanged.run();
-        });
         add.addActionListener(e -> editAccount(false));
         edit.addActionListener(e -> editAccount(true));
         delete.addActionListener(e -> {
@@ -233,11 +206,10 @@ public final class AccountPanel extends JPanel {
                 : "Phiên hiện tại: " + user + (admin ? " (ADMIN)" : " (USER)"));
         setup.setVisible(accounts.needsSetup());
         login.setVisible(user == null && !accounts.needsSetup());
-        changePass.setVisible(user != null);
-        logout.setVisible(user != null);
         add.setVisible(admin);
         edit.setVisible(admin);
         delete.setVisible(admin);
+        passwordCard.setVisible(user != null);
 
         userProfileCard.setVisible(user != null && !admin);
         if (user != null && !admin) {
@@ -275,7 +247,6 @@ public final class AccountPanel extends JPanel {
                 model.addRow(new Object[] { p[0], p[1], empId == null ? "-" : formatEmployee(empId) });
             }
         }
-        refreshPhotoSection(user, admin);
         sessionLabel.invalidate();
         actions.revalidate();
         actions.repaint();
@@ -283,44 +254,80 @@ public final class AccountPanel extends JPanel {
         repaint();
     }
 
-    private void refreshPhotoSection(String user, boolean admin) {
-        if (photoWidget == null) {
+    private void buildPasswordCard() {
+        passwordCard.add(UiTheme.createSectionHeader(
+                "Đổi mật khẩu cá nhân",
+                "Nhập mật khẩu hiện tại và mật khẩu mới (8–128 ký tự) để cập nhật trực tiếp"), BorderLayout.NORTH);
+
+        UiTheme.styleField(currentPassField, 220);
+        UiTheme.styleField(newPassField, 220);
+        UiTheme.styleField(confirmPassField, 220);
+        currentPassField.putClientProperty("FlatLaf.style", "showRevealButton: true");
+        newPassField.putClientProperty("FlatLaf.style", "showRevealButton: true");
+        confirmPassField.putClientProperty("FlatLaf.style", "showRevealButton: true");
+
+        JPanel form = new JPanel(new GridBagLayout());
+        form.setOpaque(false);
+        GridBagConstraints gbc = new GridBagConstraints();
+        gbc.insets = new Insets(5, 4, 5, 10);
+        gbc.anchor = GridBagConstraints.WEST;
+
+        gbc.gridx = 0; gbc.gridy = 0; gbc.weightx = 0.0; gbc.fill = GridBagConstraints.NONE;
+        form.add(new JLabel("Mật khẩu hiện tại:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0; gbc.fill = GridBagConstraints.HORIZONTAL;
+        form.add(currentPassField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0.0; gbc.fill = GridBagConstraints.NONE;
+        form.add(new JLabel("Mật khẩu mới (8–128 ký tự):"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0; gbc.fill = GridBagConstraints.HORIZONTAL;
+        form.add(newPassField, gbc);
+
+        gbc.gridx = 0; gbc.gridy = 2; gbc.weightx = 0.0; gbc.fill = GridBagConstraints.NONE;
+        form.add(new JLabel("Xác nhận mật khẩu mới:"), gbc);
+        gbc.gridx = 1; gbc.weightx = 1.0; gbc.fill = GridBagConstraints.HORIZONTAL;
+        form.add(confirmPassField, gbc);
+
+        JButton savePassBtn = new JButton("Cập nhật mật khẩu");
+        UiTheme.stylePrimaryButton(savePassBtn);
+        savePassBtn.addActionListener(e -> submitOwnPasswordChange());
+
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        footer.setOpaque(false);
+        footer.add(savePassBtn);
+        passwordStatusLabel.setFont(passwordStatusLabel.getFont().deriveFont(Font.BOLD, 12f));
+        footer.add(passwordStatusLabel);
+
+        gbc.gridx = 1; gbc.gridy = 3; gbc.weightx = 1.0; gbc.fill = GridBagConstraints.HORIZONTAL;
+        form.add(footer, gbc);
+
+        passwordCard.add(form, BorderLayout.CENTER);
+    }
+
+    private void submitOwnPasswordChange() {
+        if (accounts.currentUser() == null) {
+            showError(new SecurityException("Cần đăng nhập để đổi mật khẩu."));
             return;
         }
-        photoSection.setVisible(user != null);
-        if (user == null) {
-            photoWidget.setTargetCard(null, false);
-            return;
-        }
-        adminCardPickerRow.setVisible(admin);
-        if (admin) {
-            String prevCard = adminCardCombo.getSelectedItem() instanceof CardPhotoOption
-                    ? ((CardPhotoOption) adminCardCombo.getSelectedItem()).cardId
-                    : null;
-            adminCardCombo.removeAllItems();
-            if (cards != null) {
-                for (VirtualCard vc : cards.findAll()) {
-                    String empName = employees == null ? vc.getEmployeeId()
-                            : employees.findById(vc.getEmployeeId()).map(Employee::getFullName).orElse(vc.getEmployeeId());
-                    adminCardCombo.addItem(new CardPhotoOption(
-                            vc.getCardId(),
-                            vc.getCardId() + " — " + empName + " [" + vc.getStatus() + "]"));
-                }
+        char[] current = currentPassField.getPassword();
+        char[] next = newPassField.getPassword();
+        char[] confirm = confirmPassField.getPassword();
+        try {
+            if (!Arrays.equals(next, confirm)) {
+                throw new IllegalArgumentException("Mật khẩu xác nhận không khớp.");
             }
-            if (prevCard != null) {
-                for (int i = 0; i < adminCardCombo.getItemCount(); i++) {
-                    if (prevCard.equals(adminCardCombo.getItemAt(i).cardId)) {
-                        adminCardCombo.setSelectedIndex(i);
-                        break;
-                    }
-                }
-            }
-            CardPhotoOption selected = (CardPhotoOption) adminCardCombo.getSelectedItem();
-            photoWidget.setTargetCard(selected == null ? null : selected.cardId, true);
-        } else {
-            String empId = accounts.currentEmployeeId();
-            String ownCardId = photoService.findCardIdForEmployee(empId).orElse(null);
-            photoWidget.setTargetCard(ownCardId, false);
+            accounts.changeOwnPassword(current, next);
+            passwordStatusLabel.setForeground(UiTheme.COLOR_ALLOW_FG);
+            passwordStatusLabel.setText("Đã đổi mật khẩu thành công.");
+        } catch (Exception ex) {
+            passwordStatusLabel.setForeground(UiTheme.COLOR_DENY_FG);
+            passwordStatusLabel.setText(ex.getMessage());
+        } finally {
+            Arrays.fill(current, '\0');
+            Arrays.fill(next, '\0');
+            Arrays.fill(confirm, '\0');
+            currentPassField.setText("");
+            newPassField.setText("");
+            confirmPassField.setText("");
         }
     }
 
@@ -466,25 +473,29 @@ public final class AccountPanel extends JPanel {
         name.setEditable(!isEdit);
         JPasswordField pass = new JPasswordField();
         JComboBox<AccountService.Role> role = new JComboBox<>(AccountService.Role.values());
-        JComboBox<EmployeeLinkOption> empCombo = new JComboBox<>();
-        empCombo.addItem(new EmployeeLinkOption(null, "-- Không gắn nhân viên --"));
+        if (!isEdit) {
+            role.setSelectedItem(AccountService.Role.USER);
+        }
+        SearchableSelector<EmployeeLinkOption> empCombo = new SearchableSelector<>(
+                opt -> opt.employeeId == null ? "" : opt.employeeId,
+                EmployeeLinkOption::toString,
+                260);
+        empCombo.setSearchable(true);
+        List<EmployeeLinkOption> empOptions = new ArrayList<>();
+        empOptions.add(new EmployeeLinkOption(null, "-- Không gắn nhân viên --"));
         if (employees != null) {
             for (Employee e : employees.findAll()) {
-                empCombo.addItem(new EmployeeLinkOption(
+                empOptions.add(new EmployeeLinkOption(
                         e.getEmployeeId(),
                         e.getEmployeeId() + " — " + e.getFullName()));
             }
         }
+        empCombo.setItems(empOptions);
         if (isEdit) {
             role.setSelectedItem(AccountService.Role.valueOf((String) model.getValueAt(table.convertRowIndexToModel(row), 1)));
             String currentEmp = accounts.employeeIdOf(existingName);
             if (currentEmp != null) {
-                for (int i = 0; i < empCombo.getItemCount(); i++) {
-                    if (currentEmp.equals(empCombo.getItemAt(i).employeeId)) {
-                        empCombo.setSelectedIndex(i);
-                        break;
-                    }
-                }
+                empCombo.selectByPredicate(opt -> currentEmp.equals(opt.employeeId));
             }
         }
         JPanel p = new JPanel(new GridLayout(0, 2, 6, 6));

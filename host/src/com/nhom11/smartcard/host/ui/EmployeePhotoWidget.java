@@ -60,7 +60,10 @@ public final class EmployeePhotoWidget extends JPanel {
 
         JPanel body = new JPanel(new BorderLayout(14, 8));
         body.setOpaque(false);
-        body.add(previewFrame, BorderLayout.WEST);
+        JPanel previewWrap = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        previewWrap.setOpaque(false);
+        previewWrap.add(previewFrame);
+        body.add(previewWrap, BorderLayout.WEST);
 
         JPanel rightStack = new JPanel(new BorderLayout(0, 10));
         rightStack.setOpaque(false);
@@ -180,7 +183,7 @@ public final class EmployeePhotoWidget extends JPanel {
 
             if (photo != null) {
                 java.awt.Shape prev = g2.getClip();
-                g2.setClip(shape);
+                g2.clip(shape);
                 int pad = 4;
                 g2.drawImage(photo, pad, pad, w - pad * 2, h - pad * 2, null);
                 g2.setClip(prev);

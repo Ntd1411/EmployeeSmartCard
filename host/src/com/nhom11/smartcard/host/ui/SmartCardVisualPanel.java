@@ -269,7 +269,7 @@ public final class SmartCardVisualPanel extends JPanel {
             return;
         }
         java.awt.Shape prevClip = g2.getClip();
-        g2.setClip(cardShape);
+        g2.clip(cardShape);
         int center = x + Math.round(hoverNormX * w);
         int bandHalf = Math.max(48, w / 4);
         int x1 = center - bandHalf;
@@ -340,12 +340,13 @@ public final class SmartCardVisualPanel extends JPanel {
         g2.setPaint(new GradientPaint(x, y, startColor, x + w, y + h, endColor));
         g2.fill(cardShape);
 
-        g2.setClip(cardShape);
+        java.awt.Shape decorClip = g2.getClip();
+        g2.clip(cardShape);
         g2.setColor(new Color(255, 255, 255, 22));
         g2.fillOval(x + w - 120, y - 45, 170, 170);
         g2.setColor(new Color(255, 255, 255, 14));
         g2.fillOval(x + w - 180, y + h - 90, 210, 210);
-        g2.setClip(null);
+        g2.setClip(decorClip);
         paintHolographicSheen(g2, cardShape, x, y, w, h);
 
         g2.setColor(new Color(255, 255, 255, 55));
@@ -374,10 +375,11 @@ public final class SmartCardVisualPanel extends JPanel {
         g2.fill(photoFrame);
 
         if (photoImage != null) {
-            g2.setClip(photoFrame);
+            java.awt.Shape photoClip = g2.getClip();
+            g2.clip(photoFrame);
             Image scaled = photoImage.getScaledInstance(photoW, photoH, Image.SCALE_SMOOTH);
             g2.drawImage(scaled, photoX, photoY, null);
-            g2.setClip(null);
+            g2.setClip(photoClip);
         } else {
             g2.setColor(new Color(255, 255, 255, 200));
             g2.setFont(base.deriveFont(Font.BOLD, 20f));
@@ -470,7 +472,8 @@ public final class SmartCardVisualPanel extends JPanel {
         g2.setPaint(new GradientPaint(x, y, startColor, x + w, y + h, endColor));
         g2.fill(cardShape);
 
-        g2.setClip(cardShape);
+        java.awt.Shape backClip = g2.getClip();
+        g2.clip(cardShape);
         // Magnetic stripe
         int stripeY = y + 18;
         int stripeH = 28;
@@ -479,7 +482,7 @@ public final class SmartCardVisualPanel extends JPanel {
         g2.setColor(new Color(255, 255, 255, 25));
         g2.drawLine(x, stripeY, x + w, stripeY);
         g2.drawLine(x, stripeY + stripeH, x + w, stripeY + stripeH);
-        g2.setClip(null);
+        g2.setClip(backClip);
         paintHolographicSheen(g2, cardShape, x, y, w, h);
 
         g2.setColor(new Color(255, 255, 255, 55));
