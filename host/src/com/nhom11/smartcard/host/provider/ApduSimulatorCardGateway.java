@@ -3,34 +3,45 @@ package com.nhom11.smartcard.host.provider;
 import com.nhom11.smartcard.host.model.AttendanceEventType;
 import com.nhom11.smartcard.host.model.CardStatus;
 import com.nhom11.smartcard.host.model.VirtualCard;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.math.BigInteger;
 import java.net.InetSocketAddress;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.KeyFactory;
 import java.security.Provider;
+import java.security.PublicKey;
+import java.security.spec.RSAPublicKeySpec;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import javax.smartcardio.Card;
 import javax.smartcardio.CardChannel;
@@ -56,17 +67,29 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
     public static final int INS_VERIFY_PIN = 0x20;
     public static final int INS_CHANGE_PIN = 0x22;
     public static final int INS_UNBLOCK_PIN = 0x24;
+    public static final int INS_VERIFY_ADMIN_PIN = 0x26;
+    public static final int INS_CHANGE_ADMIN_PIN = 0x28;
     public static final int INS_SET_CARD_STATUS = 0x30;
     public static final int INS_SET_AREA_MASK = 0x32;
     public static final int INS_GET_CARD_STATUS = 0x34;
     public static final int INS_ATTENDANCE_PUNCH = 0x40;
     public static final int INS_GET_LAST_ATTENDANCE = 0x42;
+    public static final int INS_GET_ATTENDANCE_BY_INDEX = 0x44;
     public static final int INS_CHECK_AREA_ACCESS = 0x50;
+    public static final int INS_WRITE_CHIP_PROFILE = 0x60;
+    public static final int INS_READ_CHIP_PROFILE = 0x62;
     public static final int INS_WRITE_ENC_PROFILE = 0x64;
     public static final int INS_READ_ENC_PROFILE = 0x66;
+    public static final int INS_GEN_RSA_KEYPAIR = 0x70;
+    public static final int INS_GET_RSA_PUBKEY = 0x72;
+    public static final int INS_SIGN_CHALLENGE = 0x74;
+    public static final int CHIP_PROFILE_PLAIN_MAX = 208;
     public static final int ENC_PROFILE_MAX_SIZE = 250;
     public static final long DEFAULT_CONNECT_TIMEOUT_MS = 4000L;
     public static final long DEFAULT_DEPLOY_TIMEOUT_MS = 15000L;
+    public static final char[] DEFAULT_ADMIN_PIN = "999999".toCharArray();
+    private static final int MAX_APDU_HISTORY = 200;
+    private static final DateTimeFormatter APDU_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss.SSS");
 
     private static final String SOCKET_PROVIDER_CLASS = "com.oracle.smartcardio.socket.SocketCardTerminalProvider";
     private static final String SOCKET_FACTORY_TYPE = "SocketCardTerminalFactoryType";
@@ -87,6 +110,9 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
     private String activeCardId;
     private byte[] activeAid;
     private final Map<String, byte[]> cachedPinsByCard = new HashMap<>();
+    private final Set<String> configuredAreaMaskCards = new HashSet<>();
+    private final List<ApduLogEntry> apduHistory = new ArrayList<>();
+    private final List<Consumer<ApduLogEntry>> apduListeners = new CopyOnWriteArrayList<>();
     private String lastApduSummary = "Chưa kết nối tới Simulator jcsl.";
 
     public ApduSimulatorCardGateway() {
@@ -215,6 +241,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             this.activeCardId = session.activeCardId;
             this.activeAid = session.activeAid == null ? null : session.activeAid.clone();
             this.lastApduSummary = session.selectTrace;
+            recordApduExchange(0x00, 0xA4, 0x04, 0x00, this.activeAid, SW_NO_ERROR, new byte[0], 0L);
         } catch (TimeoutException ex) {
             lastApduSummary = "Hết thời gian chờ kết nối tới jcsl (" + trimmedHost + ":" + port + ").";
             throw new IllegalStateException(
@@ -406,20 +433,34 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                                         + String.format("0x%04X", deployFailSw) + ").");
                     }
 
-                    // Mirror initial LOCKED / REVOKED lifecycle state onto corresponding chip instances.
+                    // Mirror initial LOCKED / REVOKED lifecycle state and generate RSA key pairs on ACTIVE instances.
                     VirtualCard initialSelectedCard = null;
-                    for (VirtualCard vc : cardSnapshot) {
-                        byte[] cardAid = resolveAppletAid(vc.getCardId());
-                        if (vc.getStatus() == CardStatus.LOCKED || vc.getStatus() == CardStatus.REVOKED) {
+                    byte[] adminPinBytes = toAsciiPinBytes(DEFAULT_ADMIN_PIN);
+                    try {
+                        for (VirtualCard vc : cardSnapshot) {
+                            byte[] cardAid = resolveAppletAid(vc.getCardId());
                             ResponseAPDU sel = basicChannel.transmit(new CommandAPDU(0x00, 0xA4, 0x04, 0x00, cardAid, 256));
-                            if (sel.getSW() == SW_NO_ERROR) {
+                            if (sel.getSW() != SW_NO_ERROR) {
+                                continue;
+                            }
+                            if (vc.getStatus() == CardStatus.LOCKED || vc.getStatus() == CardStatus.REVOKED) {
+                                basicChannel.transmit(new CommandAPDU(
+                                        CLA_PROPRIETARY, INS_VERIFY_ADMIN_PIN, 0x00, 0x00, adminPinBytes));
                                 int statusParam = vc.getStatus() == CardStatus.LOCKED ? 0x01 : 0x02;
                                 basicChannel.transmit(new CommandAPDU(
                                         CLA_PROPRIETARY, INS_SET_CARD_STATUS, statusParam, 0x00));
+                            } else {
+                                basicChannel.transmit(new CommandAPDU(
+                                        CLA_PROPRIETARY, INS_VERIFY_ADMIN_PIN, 0x00, 0x00, adminPinBytes));
+                                basicChannel.transmit(new CommandAPDU(
+                                        CLA_PROPRIETARY, INS_GEN_RSA_KEYPAIR, 0x00, 0x00));
+                                if (initialSelectedCard == null && vc.isPinVerified()) {
+                                    initialSelectedCard = vc;
+                                }
                             }
-                        } else if (initialSelectedCard == null && vc.isPinVerified()) {
-                            initialSelectedCard = vc;
                         }
+                    } finally {
+                        zeroArray(adminPinBytes);
                     }
 
                     if (initialSelectedCard == null) {
@@ -487,6 +528,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                 zeroArray(pinCopy);
             }
             this.lastApduSummary = session.selectTrace;
+            recordApduExchange(0x00, 0xA4, 0x04, 0x00, this.activeAid, SW_NO_ERROR, new byte[0], 0L);
             return deployedAids.size();
         } catch (TimeoutException ex) {
             zeroArray(pinCopy);
@@ -513,6 +555,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
 
     public synchronized void disconnect() {
         clearAllCachedPins();
+        configuredAreaMaskCards.clear();
         multiCardMode = false;
         activeCardId = null;
         activeAid = null;
@@ -566,6 +609,28 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
 
     public synchronized String getLastApduSummary() {
         return lastApduSummary;
+    }
+
+    /** Registers a listener invoked whenever an APDU command is exchanged with jcsl. */
+    public void addApduListener(Consumer<ApduLogEntry> listener) {
+        if (listener != null) {
+            apduListeners.add(listener);
+        }
+    }
+
+    /** Removes a previously registered APDU listener. */
+    public void removeApduListener(Consumer<ApduLogEntry> listener) {
+        apduListeners.remove(listener);
+    }
+
+    /** Returns a snapshot of recent APDU exchanges (up to 200 entries). */
+    public synchronized List<ApduLogEntry> getApduHistory() {
+        return new ArrayList<>(apduHistory);
+    }
+
+    /** Clears the in-memory APDU monitor history. */
+    public synchronized void clearApduHistory() {
+        apduHistory.clear();
     }
 
     /**
@@ -663,14 +728,54 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
     }
 
     /**
-     * Unblocks and resets the cardholder PIN on jcsl (INS=0x24) without logging plaintext PIN bytes.
+     * Verifies the administrative PIN on jcsl (INS=0x26) without logging plaintext PIN bytes.
+     */
+    public synchronized CardGatewayResult verifyAdminPin(String cardId, char[] adminPinChars) {
+        if (!isConnected()) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
+        }
+        if (adminPinChars == null || adminPinChars.length < 4 || adminPinChars.length > 8) {
+            return CardGatewayResult.failure(0x6700, "Độ dài Admin PIN phải từ 4 đến 8 ký tự.");
+        }
+        byte[] pinBytes = toAsciiPinBytes(adminPinChars);
+        if (pinBytes == null) {
+            return CardGatewayResult.failure(0x6700, "Admin PIN không hợp lệ.");
+        }
+        try {
+            ensureCardSelected(cardId, false);
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_VERIFY_ADMIN_PIN, 0x00, 0x00, pinBytes, 0);
+            int sw = resp.getSW();
+            if (sw == SW_NO_ERROR) {
+                return CardGatewayResult.ok("Xác thực Admin PIN trên jcsl thành công (SW=0x9000).");
+            }
+            return CardGatewayResult.failure(sw, describeStatusWord(sw));
+        } catch (CardException ex) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Lỗi truyền APDU: " + ex.getMessage());
+        } finally {
+            zeroArray(pinBytes);
+        }
+    }
+
+    /**
+     * Unblocks and resets the cardholder PIN on jcsl (INS=0x24) after verifying Admin PIN.
      */
     public synchronized CardGatewayResult unblockPin(String cardId, char[] newPinChars) {
+        return unblockPin(cardId, newPinChars, DEFAULT_ADMIN_PIN);
+    }
+
+    /**
+     * Unblocks and resets the cardholder PIN on jcsl (INS=0x24) with an explicit Admin PIN.
+     */
+    public synchronized CardGatewayResult unblockPin(String cardId, char[] newPinChars, char[] adminPinChars) {
         if (!isConnected()) {
             return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
         }
         if (newPinChars == null || newPinChars.length < 4 || newPinChars.length > 8) {
             return CardGatewayResult.failure(0x6700, "Độ dài PIN mới phải từ 4 đến 8 ký tự.");
+        }
+        CardGatewayResult adminRes = verifyAdminPin(cardId, adminPinChars);
+        if (!adminRes.isSuccess()) {
+            return adminRes;
         }
         byte[] payload = new byte[1 + newPinChars.length];
         try {
@@ -713,6 +818,22 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             byte[] profileIv,
             byte[] profileCiphertext,
             byte[] optionalPhotoBytes) {
+        return provisionNewCard(
+                cardId, initialPinChars, profileIv, profileCiphertext, optionalPhotoBytes, null);
+    }
+
+    /**
+     * Installs a new independent applet instance for a newly issued virtual card on the connected jcsl,
+     * configures its initial PIN, generates on-chip RSA-1024 keypair, stores the AES profile (host GCM + on-chip CBC)
+     * and optional <= 16 KiB AES-CTR encrypted photo, then resets transient PIN validation state.
+     */
+    public synchronized CardGatewayResult provisionNewCard(
+            String cardId,
+            char[] initialPinChars,
+            byte[] profileIv,
+            byte[] profileCiphertext,
+            byte[] optionalPhotoBytes,
+            byte[] optionalPlainProfile) {
         if (!isConnected()) {
             return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
         }
@@ -830,11 +951,30 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             activeAid = targetAid.clone();
             activeCardId = normalizedCardId;
 
+            byte[] adminPinBytes = toAsciiPinBytes(DEFAULT_ADMIN_PIN);
+            try {
+                ResponseAPDU adminResp = channel.transmit(
+                        new CommandAPDU(CLA_PROPRIETARY, INS_VERIFY_ADMIN_PIN, 0x00, 0x00, adminPinBytes));
+                if (adminResp.getSW() != SW_NO_ERROR) {
+                    return CardGatewayResult.failure(adminResp.getSW(),
+                            "Xác thực Admin PIN khi cài thẻ mới thất bại (" + describeStatusWord(adminResp.getSW()) + ").");
+                }
+            } finally {
+                zeroArray(adminPinBytes);
+            }
+
             ResponseAPDU pinSetResp = channel.transmit(
                     new CommandAPDU(CLA_PROPRIETARY, INS_UNBLOCK_PIN, 0x00, 0x00, unblockPayload));
             if (pinSetResp.getSW() != SW_NO_ERROR) {
                 return CardGatewayResult.failure(pinSetResp.getSW(),
                         "Cài đặt PIN khởi tạo lên chip jcsl thất bại (" + describeStatusWord(pinSetResp.getSW()) + ").");
+            }
+
+            ResponseAPDU rsaGenResp = channel.transmit(
+                    new CommandAPDU(CLA_PROPRIETARY, INS_GEN_RSA_KEYPAIR, 0x00, 0x00));
+            if (rsaGenResp.getSW() != SW_NO_ERROR) {
+                return CardGatewayResult.failure(rsaGenResp.getSW(),
+                        "Sinh cặp khóa RSA trên chip jcsl thất bại (" + describeStatusWord(rsaGenResp.getSW()) + ").");
             }
 
             ResponseAPDU pinVerifyResp = channel.transmit(
@@ -850,6 +990,17 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             if (profResp.getSW() != SW_NO_ERROR) {
                 return CardGatewayResult.failure(profResp.getSW(),
                         "Ghi hồ sơ AES lên thẻ mới thất bại (" + describeStatusWord(profResp.getSW()) + ").");
+            }
+
+            if (optionalPlainProfile != null && optionalPlainProfile.length > 0
+                    && optionalPlainProfile.length <= CHIP_PROFILE_PLAIN_MAX) {
+                ResponseAPDU chipProfResp = channel.transmit(
+                        new CommandAPDU(CLA_PROPRIETARY, INS_WRITE_CHIP_PROFILE, 0x00, 0x00, optionalPlainProfile));
+                if (chipProfResp.getSW() != SW_NO_ERROR) {
+                    return CardGatewayResult.failure(chipProfResp.getSW(),
+                            "Mã hóa & ghi hồ sơ AES trên chip thất bại ("
+                                    + describeStatusWord(chipProfResp.getSW()) + ").");
+                }
             }
 
             if (optionalPhotoBytes != null && optionalPhotoBytes.length > 0) {
@@ -908,6 +1059,10 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             default:
                 return CardGatewayResult.failure(SW_WRONG_DATA, "Trạng thái thẻ không hợp lệ.");
         }
+        CardGatewayResult adminRes = verifyAdminPin(cardId, DEFAULT_ADMIN_PIN);
+        if (!adminRes.isSuccess()) {
+            return adminRes;
+        }
         try {
             ensureCardSelected(cardId, false);
             ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_SET_CARD_STATUS, p1, 0x00, null, 0);
@@ -936,6 +1091,10 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         if (!isConnected()) {
             return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
         }
+        CardGatewayResult adminRes = verifyAdminPin(cardId, DEFAULT_ADMIN_PIN);
+        if (!adminRes.isSuccess()) {
+            return adminRes;
+        }
         byte[] payload = new byte[] {
             (byte) (mask32 & 0xFF),
             (byte) ((mask32 >>> 8) & 0xFF),
@@ -947,6 +1106,11 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_SET_AREA_MASK, 0x00, 0x00, payload, 0);
             int sw = resp.getSW();
             if (sw == SW_NO_ERROR) {
+                if (mask32 != 0) {
+                    configuredAreaMaskCards.add(pinCacheKey(cardId));
+                } else {
+                    configuredAreaMaskCards.remove(pinCacheKey(cardId));
+                }
                 return CardGatewayResult.ok("Đã cập nhật bitmask khu vực trên jcsl (SW=0x9000).");
             }
             return CardGatewayResult.failure(sw, describeStatusWord(sw));
@@ -972,7 +1136,9 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                 return resp;
             }, jpegBytes);
             lastApduSummary = "PHOTO WRITE " + jpegBytes.length + " bytes -> SW=9000";
-            return CardGatewayResult.ok("Đã ghi ảnh " + jpegBytes.length + " byte lên jcsl (SW=0x9000).");
+            recordApduExchange(CLA_PROPRIETARY, PhotoTransfer.INS_PHOTO_FINISH, 0x00, 0x00,
+                    null, SW_NO_ERROR, new byte[0], 0L);
+            return CardGatewayResult.ok("Đã ghi ảnh mã hóa AES-128-CTR (" + jpegBytes.length + " byte) lên jcsl (SW=0x9000).");
         } catch (Exception ex) {
             return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED,
                     "Lỗi ghi ảnh lên jcsl: " + ex.getMessage());
@@ -980,7 +1146,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
     }
 
     /**
-     * Reads the committed JPEG photo from the target card's applet instance on jcsl.
+     * Reads and decrypts the committed JPEG photo from the target card's applet instance on jcsl.
      * Returns empty when the card has no photo stored yet.
      */
     public synchronized Optional<byte[]> readCardPhoto(String cardId) {
@@ -994,9 +1160,175 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                 return resp;
             });
             lastApduSummary = "PHOTO READ " + bytes.length + " bytes -> SW=9000";
+            recordApduExchange(CLA_PROPRIETARY, PhotoTransfer.INS_PHOTO_INFO, 0x00, 0x00,
+                    null, SW_NO_ERROR, new byte[0], 0L);
             return bytes.length == 0 ? Optional.empty() : Optional.of(bytes);
         } catch (CardException ex) {
             throw new IllegalStateException("Lỗi đọc ảnh từ jcsl: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Generates a fresh RSA-1024 CRT key pair on-chip (INS=0x70). Private key never leaves EEPROM.
+     */
+    public synchronized CardGatewayResult generateRsaKeyPair(String cardId) {
+        if (!isConnected()) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
+        }
+        try {
+            ensureCardSelected(cardId, true);
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_GEN_RSA_KEYPAIR, 0x00, 0x00, null, 0);
+            int sw = resp.getSW();
+            if (sw == SW_NO_ERROR) {
+                return CardGatewayResult.ok("Đã sinh cặp khóa RSA-1024 ngay trên chip jcsl (SW=0x9000).");
+            }
+            return CardGatewayResult.failure(sw, describeStatusWord(sw));
+        } catch (CardException ex) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Lỗi sinh khóa RSA trên jcsl: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Exports the chip's RSA-1024 public key via INS=0x72 (P1=0x00 modulus, P1=0x01 exponent).
+     */
+    public synchronized Optional<PublicKey> readRsaPublicKey(String cardId) {
+        if (!isConnected()) {
+            return Optional.empty();
+        }
+        try {
+            ensureCardSelected(cardId, false);
+            ResponseAPDU modResp = transmit(CLA_PROPRIETARY, INS_GET_RSA_PUBKEY, 0x00, 0x00, null, 256);
+            if (modResp.getSW() == SW_CONDITIONS_NOT_SATISFIED) {
+                return Optional.empty();
+            }
+            if (modResp.getSW() != SW_NO_ERROR) {
+                throw new IllegalStateException("Lỗi đọc RSA modulus từ jcsl: " + describeStatusWord(modResp.getSW()));
+            }
+            ResponseAPDU expResp = transmit(CLA_PROPRIETARY, INS_GET_RSA_PUBKEY, 0x01, 0x00, null, 16);
+            if (expResp.getSW() != SW_NO_ERROR) {
+                throw new IllegalStateException("Lỗi đọc RSA exponent từ jcsl: " + describeStatusWord(expResp.getSW()));
+            }
+            BigInteger modulus = new BigInteger(1, modResp.getData());
+            BigInteger exponent = new BigInteger(1, expResp.getData());
+            PublicKey pub = KeyFactory.getInstance("RSA").generatePublic(new RSAPublicKeySpec(modulus, exponent));
+            return Optional.of(pub);
+        } catch (IllegalStateException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IllegalStateException("Không thể dựng RSA PublicKey từ chip jcsl: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Requests the chip to sign a random challenge nonce with its on-chip RSA private key (INS=0x74).
+     */
+    public synchronized byte[] signChallengeOnChip(String cardId, byte[] challenge) {
+        ensureConnected();
+        if (challenge == null || challenge.length < 16 || challenge.length > 64) {
+            throw new IllegalArgumentException("Challenge nonce phải từ 16 đến 64 byte.");
+        }
+        try {
+            ensureCardSelected(cardId, true);
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_SIGN_CHALLENGE, 0x00, 0x00, challenge, 256);
+            int sw = resp.getSW();
+            if (sw != SW_NO_ERROR) {
+                throw new IllegalStateException("Ký challenge RSA trên chip thất bại: " + describeStatusWord(sw));
+            }
+            return resp.getData();
+        } catch (CardException ex) {
+            throw new IllegalStateException("Lỗi truyền APDU ký challenge RSA: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Sends plaintext employee profile bytes (<= 208 bytes) for on-chip AES-128-CBC encryption (INS=0x60).
+     */
+    public synchronized CardGatewayResult writeChipPlaintextProfile(String cardId, byte[] plaintext) {
+        if (!isConnected()) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED, "Chưa kết nối tới Simulator jcsl.");
+        }
+        if (plaintext == null || plaintext.length == 0 || plaintext.length > CHIP_PROFILE_PLAIN_MAX) {
+            return CardGatewayResult.failure(0x6700,
+                    "Hồ sơ gửi lên chip phải từ 1 đến " + CHIP_PROFILE_PLAIN_MAX + " byte.");
+        }
+        try {
+            ensureCardSelected(cardId, true);
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_WRITE_CHIP_PROFILE, 0x00, 0x00, plaintext, 0);
+            int sw = resp.getSW();
+            if (sw == SW_NO_ERROR) {
+                return CardGatewayResult.ok(
+                        "Chip đã mã hóa AES-128-CBC và lưu hồ sơ (" + plaintext.length + " byte gốc) thành công (SW=0x9000).");
+            }
+            return CardGatewayResult.failure(sw, describeStatusWord(sw));
+        } catch (CardException ex) {
+            return CardGatewayResult.failure(SW_CONDITIONS_NOT_SATISFIED,
+                    "Lỗi ghi hồ sơ AES lên chip jcsl: " + ex.getMessage());
+        }
+    }
+
+    /**
+     * Reads and decrypts on-chip AES-128-CBC employee profile (INS=0x62, P1=0x00).
+     */
+    public synchronized Optional<byte[]> readChipDecryptedProfile(String cardId) {
+        if (!isConnected()) {
+            return Optional.empty();
+        }
+        try {
+            ensureCardSelected(cardId, true);
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_READ_CHIP_PROFILE, 0x00, 0x00, null, 256);
+            int sw = resp.getSW();
+            if (sw == SW_CONDITIONS_NOT_SATISFIED) {
+                return Optional.empty();
+            }
+            if (sw == SW_NO_ERROR) {
+                return Optional.of(resp.getData());
+            }
+            throw new IllegalStateException("Lỗi đọc & giải mã hồ sơ từ chip jcsl: " + describeStatusWord(sw));
+        } catch (CardException ex) {
+            throw new IllegalStateException("Lỗi đọc & giải mã hồ sơ từ chip jcsl: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Reads raw on-chip AES-128-CBC ciphertext [IV(16) || ciphertext] from EEPROM (INS=0x62, P1=0x01).
+     */
+    public synchronized Optional<byte[]> readChipRawCiphertextProfile(String cardId) {
+        if (!isConnected()) {
+            return Optional.empty();
+        }
+        try {
+            ensureCardSelected(cardId, false);
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_READ_CHIP_PROFILE, 0x01, 0x00, null, 256);
+            int sw = resp.getSW();
+            if (sw == SW_CONDITIONS_NOT_SATISFIED) {
+                return Optional.empty();
+            }
+            if (sw == SW_NO_ERROR) {
+                return Optional.of(resp.getData());
+            }
+            throw new IllegalStateException("Lỗi đọc bản mã từ chip jcsl: " + describeStatusWord(sw));
+        } catch (CardException ex) {
+            throw new IllegalStateException("Lỗi đọc bản mã từ chip jcsl: " + ex.getMessage(), ex);
+        }
+    }
+
+    /**
+     * Reads one slot (0..15) from the on-chip circular attendance buffer (INS=0x44).
+     */
+    public synchronized LastCardAttendance readAttendanceByIndex(String cardId, int index) {
+        ensureConnected();
+        if (index < 0 || index >= 16) {
+            throw new IllegalArgumentException("Chỉ số bản ghi chấm công trên chip phải trong 0..15.");
+        }
+        try {
+            ensureCardSelected(cardId, false);
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_GET_ATTENDANCE_BY_INDEX, index, 0x00, null, 7);
+            if (resp.getSW() != SW_NO_ERROR) {
+                throw new IllegalStateException(describeStatusWord(resp.getSW()));
+            }
+            return decodeLastAttendance(resp.getData());
+        } catch (CardException ex) {
+            throw new IllegalStateException("Lỗi đọc lịch sử chấm công từ jcsl: " + ex.getMessage(), ex);
         }
     }
 
@@ -1021,10 +1353,8 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
 
         try {
             ensureCardSelected(cardId, true);
-            ResponseAPDU resp = channel.transmit(
-                    new CommandAPDU(CLA_PROPRIETARY, INS_WRITE_ENC_PROFILE, 0x00, 0x00, blob));
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_WRITE_ENC_PROFILE, 0x00, 0x00, blob, 0);
             int sw = resp.getSW();
-            lastApduSummary = "ENC_PROFILE WRITE " + blob.length + " bytes -> SW=" + String.format("%04X", sw);
             if (sw == SW_NO_ERROR) {
                 return CardGatewayResult.ok(
                         "Đã ghi hồ sơ nhân viên mã hóa AES (" + blob.length + " byte) lên chip jcsl (SW=0x9000).");
@@ -1052,11 +1382,9 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         }
         try {
             ensureCardSelected(cardId, true);
-            ResponseAPDU resp = channel.transmit(
-                    new CommandAPDU(CLA_PROPRIETARY, INS_READ_ENC_PROFILE, 0x00, 0x00, 256));
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_READ_ENC_PROFILE, 0x00, 0x00, null, 256);
             int sw = resp.getSW();
             byte[] data = resp.getData();
-            lastApduSummary = "ENC_PROFILE READ " + data.length + " bytes -> SW=" + String.format("%04X", sw);
             if (sw == SW_CONDITIONS_NOT_SATISFIED) {
                 return Optional.empty();
             }
@@ -1087,7 +1415,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         ensureConnected();
         try {
             ensureCardSelected(cardId, false);
-            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_GET_CARD_STATUS, 0x00, 0x00, null, 4);
+            ResponseAPDU resp = transmit(CLA_PROPRIETARY, INS_GET_CARD_STATUS, 0x00, 0x00, null, 6);
             if (resp.getSW() != SW_NO_ERROR) {
                 throw new IllegalStateException(describeStatusWord(resp.getSW()));
             }
@@ -1184,10 +1512,15 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             if (sw == SW_NO_ERROR) {
                 byte[] out = resp.getData();
                 boolean chipBitAllowed = out.length >= 1 && out[0] == 0x01;
+                boolean maskConfigured = configuredAreaMaskCards.contains(pinCacheKey(cardId));
+                if (maskConfigured && !chipBitAllowed) {
+                    return CardGatewayResult.failure(SW_SECURITY_STATUS_NOT_SATISFIED,
+                            "Chip từ chối quyền khu vực " + areaCode + " theo bitmask trên thẻ (DENY).");
+                }
                 return CardGatewayResult.allowed(
                         SW_NO_ERROR,
                         "jcsl xác nhận thẻ ACTIVE & PIN hợp lệ (bitmask thẻ: "
-                                + (chipBitAllowed ? "ALLOW" : "DENY") + ")");
+                                + (chipBitAllowed ? "ALLOW" : "UNCONFIGURED") + ")");
             }
             return CardGatewayResult.failure(sw, describeStatusWord(sw));
         } catch (CardException ex) {
@@ -1228,6 +1561,10 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
                 }
             }
         }
+        Path defaultWinSim = Path.of("D:\\JavaCard1");
+        if (Files.isDirectory(defaultWinSim)) {
+            return Optional.of(defaultWinSim);
+        }
         return Optional.empty();
     }
 
@@ -1252,6 +1589,10 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             if (Files.isRegularFile(p)) {
                 return Optional.of(p.normalize());
             }
+        }
+        Path defaultWinSim = Path.of("D:\\JavaCard1");
+        if (Files.isDirectory(defaultWinSim)) {
+            return Optional.of(defaultWinSim);
         }
         return Optional.empty();
     }
@@ -1372,7 +1713,14 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         boolean pinValidated = data[1] == 0x01;
         int punchCounter = data[2] & 0xFF;
         boolean shiftOpen = data[3] == 0x01;
-        return new CardChipStatus(status, pinValidated, punchCounter, shiftOpen);
+        int pinTriesRemaining = data.length >= 5 ? (data[4] & 0xFF) : 3;
+        int flags = data.length >= 6 ? (data[5] & 0xFF) : 0;
+        boolean rsaInitialized = (flags & 0x01) != 0;
+        boolean chipProfileReady = (flags & 0x02) != 0;
+        boolean adminValidated = (flags & 0x04) != 0;
+        return new CardChipStatus(
+                status, pinValidated, punchCounter, shiftOpen,
+                pinTriesRemaining, rsaInitialized, chipProfileReady, adminValidated);
     }
 
     public static LastCardAttendance decodeLastAttendance(byte[] data) {
@@ -1423,7 +1771,8 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             byte[] respData) {
         String cmdPayload;
         int insCode = ins & 0xFF;
-        if (insCode == INS_VERIFY_PIN || insCode == INS_CHANGE_PIN || insCode == INS_UNBLOCK_PIN) {
+        if (insCode == INS_VERIFY_PIN || insCode == INS_CHANGE_PIN || insCode == INS_UNBLOCK_PIN
+                || insCode == INS_VERIFY_ADMIN_PIN || insCode == INS_CHANGE_ADMIN_PIN) {
             cmdPayload = "[REDACTED]";
         } else if (data == null || data.length == 0) {
             cmdPayload = "[]";
@@ -1470,9 +1819,60 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         } else {
             cmd = new CommandAPDU(cla, ins, p1, p2);
         }
+        long startNs = System.nanoTime();
         ResponseAPDU resp = channel.transmit(cmd);
-        lastApduSummary = formatApduSummary(cla, ins, p1, p2, data, resp.getSW(), resp.getData());
+        long elapsedMs = Math.max(0L, (System.nanoTime() - startNs) / 1_000_000L);
+        byte[] respData = resp.getData();
+        lastApduSummary = formatApduSummary(cla, ins, p1, p2, data, resp.getSW(), respData);
+        recordApduExchange(cla, ins, p1, p2, data, resp.getSW(), respData, elapsedMs);
         return resp;
+    }
+
+    private void recordApduExchange(
+            int cla, int ins, int p1, int p2, byte[] data, int sw, byte[] respData, long elapsedMs) {
+        int insCode = ins & 0xFF;
+        String cmdPayload;
+        if (insCode == INS_VERIFY_PIN || insCode == INS_CHANGE_PIN || insCode == INS_UNBLOCK_PIN
+                || insCode == INS_VERIFY_ADMIN_PIN || insCode == INS_CHANGE_ADMIN_PIN) {
+            cmdPayload = "[REDACTED]";
+        } else if (data == null || data.length == 0) {
+            cmdPayload = "-";
+        } else {
+            String hex = toHex(data);
+            cmdPayload = hex.length() > 48 ? hex.substring(0, 48) + "... (" + data.length + "B)" : hex;
+        }
+        String respHex;
+        if (respData == null || respData.length == 0) {
+            respHex = "-";
+        } else {
+            String hex = toHex(respData);
+            respHex = hex.length() > 48 ? hex.substring(0, 48) + "... (" + respData.length + "B)" : hex;
+        }
+        String cardLabel = activeCardId != null
+                ? activeCardId + " (" + formatAidHex(activeAid) + ")"
+                : (activeAid != null ? formatAidHex(activeAid) : "-");
+        String cmdStr = String.format("%02X %02X %02X %02X [%s]",
+                cla & 0xFF, ins & 0xFF, p1 & 0xFF, p2 & 0xFF, cmdPayload);
+        ApduLogEntry entry = new ApduLogEntry(
+                LocalTime.now().format(APDU_TIME_FMT),
+                cardLabel,
+                cmdStr,
+                respHex,
+                sw & 0xFFFF,
+                elapsedMs);
+        synchronized (this) {
+            if (apduHistory.size() >= MAX_APDU_HISTORY) {
+                apduHistory.remove(0);
+            }
+            apduHistory.add(entry);
+        }
+        for (Consumer<ApduLogEntry> listener : apduListeners) {
+            try {
+                listener.accept(entry);
+            } catch (RuntimeException ignored) {
+                // Keep gateway resilient against listener UI errors.
+            }
+        }
     }
 
     private void ensureConnected() {
@@ -1491,11 +1891,14 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
             return;
         }
 
+        long selStartNs = System.nanoTime();
         CommandAPDU selectCmd = new CommandAPDU(0x00, 0xA4, 0x04, 0x00, targetAid, 256);
         ResponseAPDU selectResp = channel.transmit(selectCmd);
+        long selMs = Math.max(0L, (System.nanoTime() - selStartNs) / 1_000_000L);
         lastApduSummary = formatApduSummary(0x00, 0xA4, 0x04, 0x00, targetAid,
                 selectResp.getSW(), selectResp.getData());
         if (selectResp.getSW() != SW_NO_ERROR) {
+            recordApduExchange(0x00, 0xA4, 0x04, 0x00, targetAid, selectResp.getSW(), selectResp.getData(), selMs);
             throw new CardException("Chưa cài thẻ " + normalizedCardId + " (AID "
                     + formatAidHex(targetAid) + ") trên jcsl (SW="
                     + String.format("0x%04X", selectResp.getSW()) + ")");
@@ -1503,6 +1906,7 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
 
         activeAid = targetAid;
         activeCardId = normalizedCardId;
+        recordApduExchange(0x00, 0xA4, 0x04, 0x00, targetAid, selectResp.getSW(), selectResp.getData(), selMs);
 
         byte[] cardCachedPin = cachedPinsByCard.get(pinCacheKey(normalizedCardId));
         if (allowAutoVerifyPin && cardCachedPin != null && shouldAutoVerifyPin(normalizedCardId)) {
@@ -1692,12 +2096,32 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
         private final boolean pinValidated;
         private final int punchCounter;
         private final boolean shiftOpen;
+        private final int pinTriesRemaining;
+        private final boolean rsaInitialized;
+        private final boolean chipProfileReady;
+        private final boolean adminValidated;
 
         public CardChipStatus(CardStatus status, boolean pinValidated, int punchCounter, boolean shiftOpen) {
+            this(status, pinValidated, punchCounter, shiftOpen, 3, false, false, false);
+        }
+
+        public CardChipStatus(
+                CardStatus status,
+                boolean pinValidated,
+                int punchCounter,
+                boolean shiftOpen,
+                int pinTriesRemaining,
+                boolean rsaInitialized,
+                boolean chipProfileReady,
+                boolean adminValidated) {
             this.status = status;
             this.pinValidated = pinValidated;
             this.punchCounter = punchCounter;
             this.shiftOpen = shiftOpen;
+            this.pinTriesRemaining = pinTriesRemaining;
+            this.rsaInitialized = rsaInitialized;
+            this.chipProfileReady = chipProfileReady;
+            this.adminValidated = adminValidated;
         }
 
         public CardStatus getStatus() {
@@ -1714,6 +2138,71 @@ public class ApduSimulatorCardGateway implements CardGateway, AutoCloseable {
 
         public boolean isShiftOpen() {
             return shiftOpen;
+        }
+
+        public int getPinTriesRemaining() {
+            return pinTriesRemaining;
+        }
+
+        public boolean isRsaInitialized() {
+            return rsaInitialized;
+        }
+
+        public boolean isChipProfileReady() {
+            return chipProfileReady;
+        }
+
+        public boolean isAdminValidated() {
+            return adminValidated;
+        }
+    }
+
+    /** Immutable APDU exchange entry captured for live monitor display. */
+    public static final class ApduLogEntry {
+        private final String timestamp;
+        private final String cardLabel;
+        private final String commandHex;
+        private final String responseHex;
+        private final int statusWord;
+        private final long elapsedMs;
+
+        public ApduLogEntry(
+                String timestamp,
+                String cardLabel,
+                String commandHex,
+                String responseHex,
+                int statusWord,
+                long elapsedMs) {
+            this.timestamp = timestamp;
+            this.cardLabel = cardLabel;
+            this.commandHex = commandHex;
+            this.responseHex = responseHex;
+            this.statusWord = statusWord;
+            this.elapsedMs = elapsedMs;
+        }
+
+        public String getTimestamp() {
+            return timestamp;
+        }
+
+        public String getCardLabel() {
+            return cardLabel;
+        }
+
+        public String getCommandHex() {
+            return commandHex;
+        }
+
+        public String getResponseHex() {
+            return responseHex;
+        }
+
+        public int getStatusWord() {
+            return statusWord;
+        }
+
+        public long getElapsedMs() {
+            return elapsedMs;
         }
     }
 

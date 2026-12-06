@@ -34,6 +34,7 @@ public final class AccountService {
     private final SecureRandom random = new SecureRandom();
     private Map<String, Account> accounts;
     private String session;
+    private String cardSessionEmployeeId;
 
     private static final class Account {
         final String name; final Role role; final byte[] salt; final byte[] hash; final int iterations; final String employeeId;
@@ -67,17 +68,50 @@ public final class AccountService {
     }
     public synchronized boolean login(String username, char[] password) {
         session = null;
+        cardSessionEmployeeId = null;
         if (username == null || password == null) return false;
         Account a = accounts.get(username.trim());
         if (a == null || !MessageDigest.isEqual(a.hash, derive(password, a.salt, a.iterations))) return false;
         session = a.name; return true;
     }
-    public synchronized void logout() { session = null; }
+
+    /**
+     * Authenticates a regular USER session after hardware/cryptographic verification of a smart card and PIN.
+     * Never grants ADMIN privileges.
+     */
+    public synchronized void loginByVerifiedCard(String employeeId, String cardId) {
+        if (needsSetup()) {
+            throw new IllegalStateException("Chưa thiết lập tài khoản quản trị.");
+        }
+        if (employeeId == null || employeeId.isBlank()) {
+            throw new IllegalArgumentException("Thẻ chưa gắn mã nhân viên hợp lệ.");
+        }
+        String empId = employeeId.trim();
+        for (Account a : accounts.values()) {
+            if (a.role == Role.USER && empId.equals(a.employeeId)) {
+                session = a.name;
+                cardSessionEmployeeId = null;
+                return;
+            }
+        }
+        String label = (cardId == null || cardId.isBlank()) ? empId : cardId.trim();
+        session = "CARD:" + label;
+        cardSessionEmployeeId = empId;
+    }
+
+    public synchronized void logout() {
+        session = null;
+        cardSessionEmployeeId = null;
+    }
+
     public synchronized String currentUser() { return session; }
     public synchronized String currentEmployeeId() {
         if (session == null) return null;
         Account a = accounts.get(session);
-        return a == null ? null : a.employeeId;
+        if (a != null) {
+            return a.employeeId;
+        }
+        return cardSessionEmployeeId;
     }
     public synchronized boolean isAdmin() { return session != null && accounts.containsKey(session) && accounts.get(session).role == Role.ADMIN; }
     public synchronized void requireAdmin() { if (!isAdmin()) throw new SecurityException("Cần đăng nhập tài khoản quản trị."); }

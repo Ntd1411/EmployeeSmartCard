@@ -93,6 +93,23 @@ public final class SqliteVirtualCardProvider implements VirtualCardProvider {
         }
     }
 
+    /** Deletes a virtual card and cascades removal of its security profile while leaving historical logs intact. */
+    public synchronized boolean deleteCard(String cardId) {
+        if (cardId == null || cardId.isBlank()) {
+            return false;
+        }
+        String key = cardId.trim();
+        String sql = "DELETE FROM virtual_cards WHERE card_id = ?";
+        try (Connection conn = db.openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, key);
+            int affected = ps.executeUpdate();
+            cache.remove(key);
+            return affected > 0;
+        } catch (SQLException ex) {
+            throw new IllegalStateException("Lỗi xóa thẻ ảo khỏi SQLite: " + ex.getMessage(), ex);
+        }
+    }
+
     /**
      * Persists PIN and AES/RSA verification flags for a card and updates the live cache.
      */

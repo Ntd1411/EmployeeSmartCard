@@ -11,5 +11,6 @@ public enum SecurityOperation {
     AES_VERIFY,
     RSA_CHALLENGE,
     TAMPER_SIMULATION,
-    PROFILE_SYNC
+    PROFILE_SYNC,
+    DELETE_CARD
 }

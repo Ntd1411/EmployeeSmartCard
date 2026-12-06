@@ -49,6 +49,25 @@ public final class AccountServiceTest {
         check(s.login("user","demo-pass-3".toCharArray()) && !s.isAdmin(),"user login with new password");
         check("EMP-001".equals(s.currentEmployeeId()), "employee link preserved across password change");
         try { s.listUsers(); throw new AssertionError("user listed accounts"); } catch(SecurityException expected) { check(true,"user denied"); }
+
+        // Card-based USER login checks (must map existing USER or card session, never grant ADMIN)
+        s.logout();
+        s.loginByVerifiedCard("EMP-001", "CARD-001");
+        check("user".equals(s.currentUser()) && !s.isAdmin() && "EMP-001".equals(s.currentEmployeeId()),
+                "card login maps to matching USER account");
+        s.loginByVerifiedCard("EMP-999", "CARD-999");
+        check("CARD:CARD-999".equals(s.currentUser()) && !s.isAdmin() && "EMP-999".equals(s.currentEmployeeId()),
+                "card login for unmapped employee opens USER card session");
+        s.logout();
+        check(s.currentUser() == null && s.currentEmployeeId() == null, "logout clears card session");
+        s.login("admin", "demo-pass-1".toCharArray());
+        s.update("admin", null, AccountService.Role.ADMIN, "EMP-ADMIN");
+        s.logout();
+        s.loginByVerifiedCard("EMP-ADMIN", "CARD-ADMIN");
+        check(!s.isAdmin() && "CARD:CARD-ADMIN".equals(s.currentUser()),
+                "card login never matches or grants ADMIN role");
+        s.logout();
+
         AccountService reload=new AccountService(file); check(reload.login("admin","demo-pass-1".toCharArray()),"reload");
         check("EMP-001".equals(reload.employeeIdOf("user")), "employee link persisted across reload");
         reload.delete(" user "); reload.logout(); check(!reload.login("user","demo-pass-3".toCharArray()),"deleted");

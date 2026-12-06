@@ -126,15 +126,19 @@ public final class CardIssuanceService {
             boolean provisionedOnChip = false;
             if (simulatorGateway != null && simulatorGateway.isConnected()) {
                 Base64.Decoder dec = Base64.getDecoder();
+                byte[] plainPayload = AesCardCipher.encodeProfilePayload(cardId, employee, now);
                 CardGateway.CardGatewayResult chipRes = simulatorGateway.provisionNewCard(
                         cardId,
                         pinCopy,
                         dec.decode(profile.getProfileIvB64()),
                         dec.decode(profile.getEncryptedProfileB64()),
-                        preparedPhoto);
+                        preparedPhoto,
+                        plainPayload);
                 if (!chipRes.isSuccess()) {
                     throw new IllegalStateException("Không thể cấp thẻ mới lên chip jcsl: " + chipRes.getMessage());
                 }
+                simulatorGateway.readRsaPublicKey(cardId).ifPresent(pubKey ->
+                        profile.setRsaPublicKeyB64(RsaCardAuthenticator.encodePublicKey(pubKey)));
                 provisionedOnChip = true;
             }
 
@@ -287,6 +291,34 @@ public final class CardIssuanceService {
             }
         }
         return Optional.ofNullable(lockedFallback != null ? lockedFallback : revokedFallback);
+    }
+
+    /**
+     * Permanently deletes a REVOKED virtual card along with its cryptographic profile and stored card photo.
+     * Historical attendance and access attempt logs referencing the card ID are preserved for auditing.
+     *
+     * @param cardId revoked card identifier
+     */
+    public synchronized void deleteRevokedCard(String cardId) {
+        requireAdmin.run();
+        if (cardId == null || cardId.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng chọn thẻ cần xóa.");
+        }
+        String normalizedId = cardId.trim();
+        VirtualCard card = cardProvider.findByCardId(normalizedId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy thẻ: " + normalizedId));
+        if (card.getStatus() != CardStatus.REVOKED) {
+            throw new IllegalStateException(
+                    "Chỉ được xóa thẻ đã thu hồi (REVOKED). Hãy thu hồi thẻ " + normalizedId + " trước khi xóa.");
+        }
+        if (!cardProvider.deleteCard(normalizedId)) {
+            throw new IllegalStateException("Không thể xóa thẻ " + normalizedId + " khỏi cơ sở dữ liệu.");
+        }
+        recordSecurityLog(
+                normalizedId,
+                SecurityOperation.DELETE_CARD,
+                SecurityOutcome.SUCCESS,
+                "Đã xóa vĩnh viễn thẻ đã thu hồi của nhân viên " + card.getEmployeeId() + ".");
     }
 
     /** Lists combined card, employee, and security summary rows for UI display. */
