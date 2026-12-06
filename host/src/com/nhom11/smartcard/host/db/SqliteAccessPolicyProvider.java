@@ -72,8 +72,8 @@ public final class SqliteAccessPolicyProvider implements ManageableAccessPolicyP
                     }
                 }
                 try (PreparedStatement ps = conn.prepareStatement(
-                        "INSERT INTO temporary_grants(grant_id, employee_id, area_id, start_time, end_time, revoked, reason) "
-                                + "VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                        "INSERT INTO temporary_grants(grant_id, employee_id, area_id, start_time, end_time, revoked, reason, effect) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
                     for (Area area : seed.findAllAreas()) {
                         for (var emp : employees.findAll()) {
                             for (TemporaryGrant g : seed.findTemporaryGrants(emp.getEmployeeId(), area.getAreaId())) {
@@ -84,6 +84,7 @@ public final class SqliteAccessPolicyProvider implements ManageableAccessPolicyP
                                 ps.setString(5, g.getEndTime().toString());
                                 ps.setInt(6, g.isRevoked() ? 1 : 0);
                                 ps.setString(7, g.getReason());
+                                ps.setString(8, g.getEffect().name());
                                 ps.executeUpdate();
                             }
                         }
@@ -167,7 +168,7 @@ public final class SqliteAccessPolicyProvider implements ManageableAccessPolicyP
         if (employeeId == null || areaId == null) {
             return List.of();
         }
-        String sql = "SELECT grant_id, employee_id, area_id, start_time, end_time, revoked, reason "
+        String sql = "SELECT grant_id, employee_id, area_id, start_time, end_time, revoked, reason, effect "
                 + "FROM temporary_grants WHERE employee_id = ? AND area_id = ? ORDER BY grant_id ASC";
         List<TemporaryGrant> result = new ArrayList<>();
         try (Connection conn = db.openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -202,7 +203,7 @@ public final class SqliteAccessPolicyProvider implements ManageableAccessPolicyP
 
     @Override
     public synchronized List<TemporaryGrant> listGrants() {
-        String sql = "SELECT grant_id, employee_id, area_id, start_time, end_time, revoked, reason "
+        String sql = "SELECT grant_id, employee_id, area_id, start_time, end_time, revoked, reason, effect "
                 + "FROM temporary_grants ORDER BY grant_id ASC";
         List<TemporaryGrant> result = new ArrayList<>();
         try (Connection conn = db.openConnection(); PreparedStatement ps = conn.prepareStatement(sql);
@@ -255,12 +256,12 @@ public final class SqliteAccessPolicyProvider implements ManageableAccessPolicyP
                 throw new IllegalArgumentException("Quyền đã thu hồi không thể kích hoạt lại; hãy cấp quyền mới.");
             }
         }
-        String sql = "INSERT INTO temporary_grants(grant_id, employee_id, area_id, start_time, end_time, revoked, reason) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?) "
+        String sql = "INSERT INTO temporary_grants(grant_id, employee_id, area_id, start_time, end_time, revoked, reason, effect) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT(grant_id) DO UPDATE SET "
                 + "employee_id=excluded.employee_id, area_id=excluded.area_id, "
                 + "start_time=excluded.start_time, end_time=excluded.end_time, "
-                + "revoked=excluded.revoked, reason=excluded.reason";
+                + "revoked=excluded.revoked, reason=excluded.reason, effect=excluded.effect";
         try (Connection conn = db.openConnection(); PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, grant.getGrantId());
             ps.setString(2, grant.getEmployeeId());
@@ -269,6 +270,7 @@ public final class SqliteAccessPolicyProvider implements ManageableAccessPolicyP
             ps.setString(5, grant.getEndTime().toString());
             ps.setInt(6, grant.isRevoked() ? 1 : 0);
             ps.setString(7, grant.getReason());
+            ps.setString(8, grant.getEffect().name());
             ps.executeUpdate();
         } catch (SQLException ex) {
             throw new IOException("Lỗi lưu quyền tạm vào SQLite: " + ex.getMessage(), ex);
@@ -293,6 +295,18 @@ public final class SqliteAccessPolicyProvider implements ManageableAccessPolicyP
                 LocalDateTime.parse(rs.getString("start_time")),
                 LocalDateTime.parse(rs.getString("end_time")),
                 rs.getInt("revoked") != 0,
-                rs.getString("reason"));
+                rs.getString("reason"),
+                parseEffect(rs.getString("effect")));
+    }
+
+    private static TemporaryGrant.Effect parseEffect(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return TemporaryGrant.Effect.ALLOW;
+        }
+        try {
+            return TemporaryGrant.Effect.valueOf(raw.trim());
+        } catch (IllegalArgumentException ex) {
+            return TemporaryGrant.Effect.ALLOW;
+        }
     }
 }

@@ -1076,7 +1076,7 @@ public class MainApp {
             rebuildSubTabs(accessTabs, new TabItem[] {
                     new TabItem("Kiểm tra qua cửa", accessPanel, true),
                     new TabItem("Quy tắc cố định", rulesPolicyPanel, admin),
-                    new TabItem("Quyền tạm thời", grantsPolicyPanel, admin)
+                    new TabItem("Ngoại lệ & Quyền tạm", grantsPolicyPanel, admin)
             });
 
             rebuildSubTabs(peopleCardsTabs, new TabItem[] {
