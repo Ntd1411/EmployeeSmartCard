@@ -12,15 +12,15 @@ import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
-import javax.swing.JTextField;
+import javax.swing.SortOrder;
 import javax.swing.table.DefaultTableModel;
 
 /**
@@ -31,9 +31,12 @@ public class ShiftCalculationPanel extends JPanel {
     private final EmployeeProvider employeeProvider;
     private final ShiftPairingService shiftPairingService;
 
-    private final JComboBox<EmployeeOption> employeeCombo = new JComboBox<>();
-    private final JTextField fromDateField = new JTextField(10);
-    private final JTextField toDateField = new JTextField(10);
+    private final SearchableSelector<EmployeeOption> employeeCombo = new SearchableSelector<>(
+            opt -> opt.employeeId == null ? "" : opt.employeeId,
+            opt -> opt.label,
+            230);
+    private final DateTimePickerField fromDateField = new DateTimePickerField(DateTimePickerField.Mode.DATE, 10);
+    private final DateTimePickerField toDateField = new DateTimePickerField(DateTimePickerField.Mode.DATE, 10);
     private final JLabel statusBanner = new JLabel("Chọn nhân viên và khoảng ngày rồi nhấn Tính giờ làm.");
     private final JLabel kpiTotalVal = new JLabel("0");
     private final JLabel kpiCompleteVal = new JLabel("0");
@@ -49,7 +52,7 @@ public class ShiftCalculationPanel extends JPanel {
         this.employeeProvider = employeeProvider;
         this.shiftPairingService = shiftPairingService;
 
-        setLayout(new BorderLayout(12, 12));
+        setLayout(new BorderLayout(12, 10));
         setBackground(UiTheme.APP_BG);
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
@@ -57,15 +60,20 @@ public class ShiftCalculationPanel extends JPanel {
         fromDateField.setText(today.minusDays(7).format(UiTheme.DATE_FMT));
         toDateField.setText(today.format(UiTheme.DATE_FMT));
 
+        statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
+        UiTheme.setNeutralBanner(statusBanner, statusBanner.getText());
+        add(statusBanner, BorderLayout.NORTH);
+
         JPanel top = new JPanel(new BorderLayout(10, 10));
         top.setOpaque(false);
         top.add(buildFilterBar(), BorderLayout.NORTH);
         top.add(buildKpiRow(), BorderLayout.CENTER);
 
-        add(top, BorderLayout.NORTH);
-        add(buildTablePanel(), BorderLayout.CENTER);
-        statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
-        add(statusBanner, BorderLayout.SOUTH);
+        JPanel pageBody = new JPanel(new BorderLayout(0, 12));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(top, BorderLayout.NORTH);
+        pageBody.add(buildTablePanel(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         refreshData();
     }
@@ -87,10 +95,6 @@ public class ShiftCalculationPanel extends JPanel {
 
         JPanel bar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 10, 6));
         bar.setOpaque(false);
-
-        UiTheme.styleField(employeeCombo, 195);
-        UiTheme.styleField(fromDateField, 108);
-        UiTheme.styleField(toDateField, 108);
 
         bar.add(new JLabel("Nhân viên:"));
         bar.add(employeeCombo);
@@ -114,8 +118,8 @@ public class ShiftCalculationPanel extends JPanel {
         tableCard.add(UiTheme.createSectionHeader("Kết quả ghép cặp ca làm việc", null), BorderLayout.NORTH);
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
-        JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        UiTheme.enableTableSorting(table, 3, SortOrder.DESCENDING);
+        JScrollPane scrollPane = UiTheme.createTableScrollPane(table, 10);
         tableCard.add(scrollPane, BorderLayout.CENTER);
         return tableCard;
     }
@@ -124,35 +128,35 @@ public class ShiftCalculationPanel extends JPanel {
     public void setScope(boolean admin, String employeeId) {
         this.adminScope = admin;
         this.restrictedEmployeeId = admin ? null : employeeId;
+        employeeCombo.setSearchable(admin);
         employeeCombo.setEnabled(admin);
         refreshData();
     }
 
     public final void refreshData() {
-        String prevId = employeeCombo.getSelectedItem() instanceof EmployeeOption
-                ? ((EmployeeOption) employeeCombo.getSelectedItem()).employeeId
+        String prevId = employeeCombo.getSelectedItem() != null
+                ? employeeCombo.getSelectedItem().employeeId
                 : null;
-        employeeCombo.removeAllItems();
+        List<EmployeeOption> options = new ArrayList<>();
         if (adminScope) {
-            employeeCombo.addItem(new EmployeeOption(null, "-- Tất cả nhân viên --"));
+            options.add(new EmployeeOption(null, "-- Tất cả nhân viên --"));
             for (Employee emp : employeeProvider.findAll()) {
-                employeeCombo.addItem(new EmployeeOption(
+                options.add(new EmployeeOption(
                         emp.getEmployeeId(),
                         emp.getEmployeeId() + " — " + emp.getFullName()));
             }
+            employeeCombo.setItems(options);
             if (prevId != null) {
-                for (int i = 0; i < employeeCombo.getItemCount(); i++) {
-                    if (prevId.equals(employeeCombo.getItemAt(i).employeeId)) {
-                        employeeCombo.setSelectedIndex(i);
-                        break;
-                    }
-                }
+                employeeCombo.selectByPredicate(opt -> prevId.equals(opt.employeeId));
             }
         } else if (restrictedEmployeeId != null) {
             String label = employeeProvider.findById(restrictedEmployeeId)
                     .map(e -> e.getEmployeeId() + " — " + e.getFullName())
                     .orElse(restrictedEmployeeId);
-            employeeCombo.addItem(new EmployeeOption(restrictedEmployeeId, label));
+            options.add(new EmployeeOption(restrictedEmployeeId, label));
+            employeeCombo.setItems(options);
+        } else {
+            employeeCombo.setItems(options);
         }
         recalculate();
     }

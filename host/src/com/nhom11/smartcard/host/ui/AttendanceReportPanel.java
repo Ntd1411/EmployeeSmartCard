@@ -31,6 +31,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SortOrder;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 
@@ -45,12 +46,13 @@ public final class AttendanceReportPanel extends JPanel {
     private final EmployeeProvider employeeProvider;
     private final AttendanceReportService reportService;
 
-    private final JComboBox<FilterOption> employeeCombo = new JComboBox<>();
+    private final SearchableSelector<FilterOption> employeeCombo = new SearchableSelector<>(
+            opt -> opt.value == null ? "" : opt.value, opt -> opt.label, 220);
     private final JLabel departmentLabel = new JLabel("Phòng ban:");
     private final JComboBox<FilterOption> departmentCombo = new JComboBox<>();
     private final JComboBox<EventOption> eventTypeCombo = new JComboBox<>();
-    private final JTextField fromDateField = new JTextField(10);
-    private final JTextField toDateField = new JTextField(10);
+    private final DateTimePickerField fromDateField = new DateTimePickerField(DateTimePickerField.Mode.DATE, 10);
+    private final DateTimePickerField toDateField = new DateTimePickerField(DateTimePickerField.Mode.DATE, 10);
     private final JButton filterBtn = new JButton("Xem / Lọc");
     private final JButton exportCsvBtn = new JButton("Xuất báo cáo CSV");
 
@@ -91,11 +93,15 @@ public final class AttendanceReportPanel extends JPanel {
         eventTypeCombo.addItem(new EventOption(AttendanceEventType.CHECK_IN, "CHECK_IN (Vào ca)"));
         eventTypeCombo.addItem(new EventOption(AttendanceEventType.CHECK_OUT, "CHECK_OUT (Ra ca)"));
 
-        add(buildFilterPanel(), BorderLayout.NORTH);
-        add(buildReportTabs(), BorderLayout.CENTER);
         statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
         UiTheme.setNeutralBanner(statusBanner, "Chọn bộ lọc và nhấn Xem / Lọc hoặc Xuất báo cáo CSV.");
-        add(statusBanner, BorderLayout.SOUTH);
+        add(statusBanner, BorderLayout.NORTH);
+
+        JPanel pageBody = new JPanel(new BorderLayout(0, 10));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(buildFilterPanel(), BorderLayout.NORTH);
+        pageBody.add(buildReportTabs(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         refreshData();
     }
@@ -104,6 +110,7 @@ public final class AttendanceReportPanel extends JPanel {
     public void setScope(boolean admin, String employeeId) {
         this.adminScope = admin;
         this.restrictedEmployeeId = admin ? null : employeeId;
+        employeeCombo.setSearchable(admin);
         employeeCombo.setEnabled(admin);
         departmentLabel.setVisible(admin);
         departmentCombo.setVisible(admin);
@@ -112,22 +119,22 @@ public final class AttendanceReportPanel extends JPanel {
 
     /** Reloads filter options and executes the current report query. */
     public void refreshData() {
-        String prevEmp = employeeCombo.getSelectedItem() instanceof FilterOption
-                ? ((FilterOption) employeeCombo.getSelectedItem()).value
+        String prevEmp = employeeCombo.getSelectedItem() != null
+                ? employeeCombo.getSelectedItem().value
                 : null;
         String prevDept = departmentCombo.getSelectedItem() instanceof FilterOption
                 ? ((FilterOption) departmentCombo.getSelectedItem()).value
                 : null;
 
-        employeeCombo.removeAllItems();
+        List<FilterOption> empOptions = new ArrayList<>();
         departmentCombo.removeAllItems();
         departmentCombo.addItem(new FilterOption(null, "-- Tất cả phòng ban --"));
 
         if (adminScope) {
-            employeeCombo.addItem(new FilterOption(null, "-- Tất cả nhân viên --"));
+            empOptions.add(new FilterOption(null, "-- Tất cả nhân viên --"));
             Set<String> departments = new LinkedHashSet<>();
             for (Employee emp : employeeProvider.findAll()) {
-                employeeCombo.addItem(new FilterOption(
+                empOptions.add(new FilterOption(
                         emp.getEmployeeId(),
                         emp.getEmployeeId() + " — " + emp.getFullName()));
                 departments.add(emp.getDepartment());
@@ -135,13 +142,19 @@ public final class AttendanceReportPanel extends JPanel {
             for (String dept : departments) {
                 departmentCombo.addItem(new FilterOption(dept, dept));
             }
-            restoreSelection(employeeCombo, prevEmp);
+            employeeCombo.setItems(empOptions);
+            if (prevEmp != null) {
+                employeeCombo.selectByPredicate(opt -> prevEmp.equals(opt.value));
+            }
             restoreSelection(departmentCombo, prevDept);
         } else if (restrictedEmployeeId != null) {
             String label = employeeProvider.findById(restrictedEmployeeId)
                     .map(e -> e.getEmployeeId() + " — " + e.getFullName())
                     .orElse(restrictedEmployeeId);
-            employeeCombo.addItem(new FilterOption(restrictedEmployeeId, label));
+            empOptions.add(new FilterOption(restrictedEmployeeId, label));
+            employeeCombo.setItems(empOptions);
+        } else {
+            employeeCombo.setItems(empOptions);
         }
 
         applyFilters();
@@ -157,11 +170,8 @@ public final class AttendanceReportPanel extends JPanel {
         wrapper.setLayout(new BoxLayout(wrapper, BoxLayout.Y_AXIS));
         wrapper.setOpaque(false);
 
-        UiTheme.styleField(employeeCombo, 190);
         UiTheme.styleField(departmentCombo, 160);
         UiTheme.styleField(eventTypeCombo, 155);
-        UiTheme.styleField(fromDateField, 108);
-        UiTheme.styleField(toDateField, 108);
 
         JPanel row1 = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
         row1.setOpaque(false);
@@ -198,15 +208,18 @@ public final class AttendanceReportPanel extends JPanel {
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
         JTable historyTable = new JTable(historyModel);
         UiTheme.styleTable(historyTable);
-        reportTabs.addTab("Lịch sử chấm công", new JScrollPane(historyTable));
+        UiTheme.enableTableSorting(historyTable, 7, SortOrder.DESCENDING, "Ghi chú", "Nguồn");
+        reportTabs.addTab("Lịch sử chấm công", UiTheme.createTableScrollPane(historyTable, 10));
 
         JTable shiftTable = new JTable(shiftModel);
         UiTheme.styleTable(shiftTable);
-        reportTabs.addTab("Chi tiết ca & giờ làm", new JScrollPane(shiftTable));
+        UiTheme.enableTableSorting(shiftTable, 4, SortOrder.DESCENDING);
+        reportTabs.addTab("Chi tiết ca & giờ làm", UiTheme.createTableScrollPane(shiftTable, 10));
 
         JTable statsTable = new JTable(statsModel);
         UiTheme.styleTable(statsTable);
-        reportTabs.addTab("Tổng hợp giờ làm", new JScrollPane(statsTable));
+        UiTheme.enableTableSorting(statsTable, 0, SortOrder.ASCENDING);
+        reportTabs.addTab("Tổng hợp giờ làm", UiTheme.createTableScrollPane(statsTable, 10));
 
         card.add(reportTabs, BorderLayout.CENTER);
         return card;

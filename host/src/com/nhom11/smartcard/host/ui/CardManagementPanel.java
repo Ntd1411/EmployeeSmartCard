@@ -37,6 +37,7 @@ import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
+import javax.swing.SortOrder;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.DefaultTableModel;
 
@@ -109,11 +110,15 @@ public final class CardManagementPanel extends JPanel {
         setBackground(UiTheme.APP_BG);
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
-        add(buildToolbar(), BorderLayout.NORTH);
-        add(buildMainArea(), BorderLayout.CENTER);
         statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
         UiTheme.setNeutralBanner(statusBanner, "Chọn một thẻ để xác thực PIN, đổi PIN hoặc quản lý trạng thái.");
-        add(statusBanner, BorderLayout.SOUTH);
+        add(statusBanner, BorderLayout.NORTH);
+
+        JPanel pageBody = new JPanel(new BorderLayout(0, 10));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(buildToolbar(), BorderLayout.NORTH);
+        pageBody.add(buildMainArea(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         refreshData();
     }
@@ -137,9 +142,12 @@ public final class CardManagementPanel extends JPanel {
 
     /** Returns the currently selected card ID in the table, if any. */
     public String getSelectedCardId() {
-        int row = cardTable.getSelectedRow();
-        if (row >= 0 && row < visibleCards.size()) {
-            return visibleCards.get(row).getCard().getCardId();
+        int viewRow = cardTable.getSelectedRow();
+        if (viewRow >= 0) {
+            int modelRow = cardTable.convertRowIndexToModel(viewRow);
+            if (modelRow >= 0 && modelRow < visibleCards.size()) {
+                return visibleCards.get(modelRow).getCard().getCardId();
+            }
         }
         return visibleCards.isEmpty() ? null : visibleCards.get(0).getCard().getCardId();
     }
@@ -211,15 +219,21 @@ public final class CardManagementPanel extends JPanel {
                     }
                 }
             }
-            cardTable.setRowSelectionInterval(selectIdx, selectIdx);
+            int viewIdx = cardTable.convertRowIndexToView(selectIdx);
+            if (viewIdx >= 0) {
+                cardTable.setRowSelectionInterval(viewIdx, viewIdx);
+            }
         }
         onCardSelectionChanged();
     }
 
     private String getSelectedCardIdRaw() {
-        int row = cardTable.getSelectedRow();
-        if (row >= 0 && row < visibleCards.size()) {
-            return visibleCards.get(row).getCard().getCardId();
+        int viewRow = cardTable.getSelectedRow();
+        if (viewRow >= 0) {
+            int modelRow = cardTable.convertRowIndexToModel(viewRow);
+            if (modelRow >= 0 && modelRow < visibleCards.size()) {
+                return visibleCards.get(modelRow).getCard().getCardId();
+            }
         }
         return null;
     }
@@ -262,11 +276,12 @@ public final class CardManagementPanel extends JPanel {
         adminResetPinBtn.addActionListener(e -> handleAdminResetPin());
 
         adminActionBar.setOpaque(false);
+        // CRUD + increasing danger order: Create -> Restore -> Update -> Lock -> Revoke
         adminActionBar.add(issueBtn);
-        adminActionBar.add(lockBtn);
         adminActionBar.add(unlockBtn);
-        adminActionBar.add(revokeBtn);
         adminActionBar.add(adminResetPinBtn);
+        adminActionBar.add(lockBtn);
+        adminActionBar.add(revokeBtn);
 
         JPanel userPinBar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
         userPinBar.setOpaque(false);
@@ -274,15 +289,15 @@ public final class CardManagementPanel extends JPanel {
         verifyPinBtn.addActionListener(e -> handleVerifyPin());
         UiTheme.styleSecondaryButton(changePinBtn);
         changePinBtn.addActionListener(e -> handleChangePin());
-        UiTheme.styleSecondaryButton(lockSessionBtn);
+        UiTheme.styleWarningButton(lockSessionBtn);
         lockSessionBtn.addActionListener(e -> handleLockSession());
         JButton refreshBtn = new JButton("Làm mới");
         UiTheme.styleSecondaryButton(refreshBtn);
         refreshBtn.addActionListener(e -> refreshData());
         userPinBar.add(verifyPinBtn);
+        userPinBar.add(refreshBtn);
         userPinBar.add(changePinBtn);
         userPinBar.add(lockSessionBtn);
-        userPinBar.add(refreshBtn);
 
         bars.add(adminFilterBar);
         bars.add(adminActionBar);
@@ -294,6 +309,7 @@ public final class CardManagementPanel extends JPanel {
     private JSplitPane buildMainArea() {
         UiTheme.styleTable(cardTable);
         cardTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UiTheme.enableTableSorting(cardTable, 0, SortOrder.ASCENDING);
         cardTable.getSelectionModel().addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {
                 onCardSelectionChanged();
@@ -301,26 +317,25 @@ public final class CardManagementPanel extends JPanel {
         });
         JPanel cardListCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
         cardListCard.add(UiTheme.createSectionHeader("Danh sách thẻ nhân viên", null), BorderLayout.NORTH);
-        JScrollPane cardScroll = new JScrollPane(cardTable);
-        cardScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        JScrollPane cardScroll = UiTheme.createTableScrollPane(cardTable, 10);
         cardListCard.add(cardScroll, BorderLayout.CENTER);
 
         UiTheme.styleTable(logTable);
+        UiTheme.enableTableSorting(logTable, 0, SortOrder.DESCENDING, "Chi tiết");
         JPanel logCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
         logCard.add(UiTheme.createSectionHeader("Nhật ký xác thực PIN & cấp thẻ gần đây", null), BorderLayout.NORTH);
-        JScrollPane logScroll = new JScrollPane(logTable);
-        logScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        JScrollPane logScroll = UiTheme.createTableScrollPane(logTable, 10);
         logCard.add(logScroll, BorderLayout.CENTER);
-        logCard.setPreferredSize(new Dimension(600, 180));
 
-        JSplitPane leftVertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT, cardListCard, logCard);
-        leftVertical.setResizeWeight(0.64);
-        leftVertical.setOpaque(false);
-        leftVertical.setBorder(null);
+        JPanel leftStack = new JPanel(new BorderLayout(0, 10));
+        leftStack.setOpaque(false);
+        leftStack.add(cardListCard, BorderLayout.NORTH);
+        leftStack.add(logCard, BorderLayout.CENTER);
 
         JPanel rightCol = new JPanel();
         rightCol.setLayout(new BoxLayout(rightCol, BoxLayout.Y_AXIS));
         rightCol.setOpaque(false);
+        rightCol.setMinimumSize(new Dimension(360, 0));
 
         JPanel visualCardBox = UiTheme.createCardPanel(new BorderLayout(0, 4));
         visualCardBox.add(UiTheme.createCardPreviewHeader("Xem trước thẻ thông minh", cardVisual), BorderLayout.NORTH);
@@ -339,25 +354,22 @@ public final class CardManagementPanel extends JPanel {
             rightCol.add(photoWidget);
         }
 
-        JScrollPane rightScroll = new JScrollPane(rightCol);
-        rightScroll.setBorder(null);
-        rightScroll.setOpaque(false);
-        rightScroll.getViewport().setOpaque(false);
-        rightScroll.getVerticalScrollBar().setUnitIncrement(16);
-        rightScroll.setPreferredSize(new Dimension(390, 480));
-
-        JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftVertical, rightScroll);
-        mainSplit.setResizeWeight(0.68);
+        JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftStack, rightCol);
+        mainSplit.setResizeWeight(0.66);
         mainSplit.setOpaque(false);
         mainSplit.setBorder(null);
         return mainSplit;
     }
 
     private void onCardSelectionChanged() {
-        int row = cardTable.getSelectedRow();
-        CardIssuanceService.CardSummary selected = (row >= 0 && row < visibleCards.size())
-                ? visibleCards.get(row)
-                : null;
+        int viewRow = cardTable.getSelectedRow();
+        CardIssuanceService.CardSummary selected = null;
+        if (viewRow >= 0) {
+            int modelRow = cardTable.convertRowIndexToModel(viewRow);
+            if (modelRow >= 0 && modelRow < visibleCards.size()) {
+                selected = visibleCards.get(modelRow);
+            }
+        }
 
         boolean hasSelection = selected != null;
         verifyPinBtn.setEnabled(hasSelection);
@@ -436,10 +448,16 @@ public final class CardManagementPanel extends JPanel {
             return;
         }
 
-        JComboBox<EmployeeOption> empCombo = new JComboBox<>();
+        SearchableSelector<EmployeeOption> empCombo = new SearchableSelector<>(
+                opt -> opt.employee.getEmployeeId(),
+                EmployeeOption::toString,
+                280);
+        empCombo.setSearchable(true);
+        List<EmployeeOption> empOptions = new ArrayList<>();
         for (Employee emp : activeEmployees) {
-            empCombo.addItem(new EmployeeOption(emp));
+            empOptions.add(new EmployeeOption(emp));
         }
+        empCombo.setItems(empOptions);
         JTextField cardIdField = new JTextField(issuanceService.nextAutoCardId(), 14);
         JPasswordField pinField = new JPasswordField("1234", 12);
         JPasswordField confirmPinField = new JPasswordField("1234", 12);

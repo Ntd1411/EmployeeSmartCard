@@ -18,6 +18,7 @@ import java.awt.RenderingHints;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -30,6 +31,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SortOrder;
 import javax.swing.table.DefaultTableModel;
 
 /**
@@ -40,10 +42,11 @@ public class StatisticsPanel extends JPanel {
     private final EmployeeProvider employeeProvider;
     private final AttendanceStatisticsService statisticsService;
 
-    private final JComboBox<FilterOption> employeeCombo = new JComboBox<>();
+    private final SearchableSelector<FilterOption> employeeCombo = new SearchableSelector<>(
+            opt -> opt.value == null ? "" : opt.value, opt -> opt.label, 210);
     private final JComboBox<FilterOption> departmentCombo = new JComboBox<>();
-    private final JTextField fromDateField = new JTextField(10);
-    private final JTextField toDateField = new JTextField(10);
+    private final DateTimePickerField fromDateField = new DateTimePickerField(DateTimePickerField.Mode.DATE, 10);
+    private final DateTimePickerField toDateField = new DateTimePickerField(DateTimePickerField.Mode.DATE, 10);
 
     private final JLabel kpiPunchesVal = new JLabel("0");
     private final JLabel kpiCompletedVal = new JLabel("0");
@@ -63,7 +66,7 @@ public class StatisticsPanel extends JPanel {
         this.employeeProvider = employeeProvider;
         this.statisticsService = statisticsService;
 
-        setLayout(new BorderLayout(12, 12));
+        setLayout(new BorderLayout(12, 10));
         setBackground(UiTheme.APP_BG);
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
@@ -71,15 +74,20 @@ public class StatisticsPanel extends JPanel {
         fromDateField.setText(today.minusDays(7).format(UiTheme.DATE_FMT));
         toDateField.setText(today.format(UiTheme.DATE_FMT));
 
+        statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
+        UiTheme.setNeutralBanner(statusBanner, statusBanner.getText());
+        add(statusBanner, BorderLayout.NORTH);
+
         JPanel top = new JPanel(new BorderLayout(10, 10));
         top.setOpaque(false);
         top.add(buildFilterBar(), BorderLayout.NORTH);
         top.add(buildKpiRow(), BorderLayout.CENTER);
 
-        add(top, BorderLayout.NORTH);
-        add(buildMainArea(), BorderLayout.CENTER);
-        statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
-        add(statusBanner, BorderLayout.SOUTH);
+        JPanel pageBody = new JPanel(new BorderLayout(0, 12));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(top, BorderLayout.NORTH);
+        pageBody.add(buildMainArea(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         refreshData();
     }
@@ -93,10 +101,7 @@ public class StatisticsPanel extends JPanel {
         JPanel bar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 6, 4));
         bar.setOpaque(false);
 
-        UiTheme.styleField(employeeCombo, 145);
-        UiTheme.styleField(departmentCombo, 130);
-        UiTheme.styleField(fromDateField, 92);
-        UiTheme.styleField(toDateField, 92);
+        UiTheme.styleField(departmentCombo, 145);
 
         bar.add(new JLabel("Nhân viên:"));
         bar.add(employeeCombo);
@@ -128,43 +133,51 @@ public class StatisticsPanel extends JPanel {
         return row;
     }
 
-    private JSplitPane buildMainArea() {
+    private JPanel buildMainArea() {
+        JPanel stack = new JPanel(new BorderLayout(0, 12));
+        stack.setOpaque(false);
+
         JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
         tableCard.add(UiTheme.createSectionHeader("Bảng tổng hợp theo nhân viên", null), BorderLayout.NORTH);
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
-        JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        UiTheme.enableTableSorting(table, 0, SortOrder.ASCENDING);
+        JScrollPane scrollPane = UiTheme.createTableScrollPane(table, 10);
         tableCard.add(scrollPane, BorderLayout.CENTER);
 
         JPanel chartCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
         chartCard.add(UiTheme.createSectionHeader(
-                "Biểu đồ tổng giờ làm",
-                "So sánh tổng giờ làm việc theo từng nhân viên"), BorderLayout.NORTH);
+                "Biểu đồ tổng giờ làm (sắp xếp giảm dần)",
+                "So sánh tổng giờ làm việc theo từng nhân viên từ cao đến thấp"), BorderLayout.NORTH);
         JScrollPane chartScroll = new JScrollPane(chartPanel);
         chartScroll.setBorder(null);
         chartScroll.setOpaque(false);
         chartScroll.getViewport().setOpaque(false);
+        chartScroll.setPreferredSize(new Dimension(600, 320));
         chartCard.add(chartScroll, BorderLayout.CENTER);
-        chartCard.setPreferredSize(new Dimension(600, 220));
 
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tableCard, chartCard);
-        split.setResizeWeight(0.48);
-        split.setOpaque(false);
-        split.setBorder(null);
-        return split;
+        stack.add(tableCard, BorderLayout.NORTH);
+        stack.add(chartCard, BorderLayout.CENTER);
+        return stack;
     }
 
     public final void refreshData() {
-        employeeCombo.removeAllItems();
-        employeeCombo.addItem(new FilterOption(null, "-- Tất cả nhân viên --"));
+        String prevEmp = employeeCombo.getSelectedItem() != null
+                ? employeeCombo.getSelectedItem().value
+                : null;
+        List<FilterOption> empOptions = new ArrayList<>();
+        empOptions.add(new FilterOption(null, "-- Tất cả nhân viên --"));
 
         Set<String> departments = new LinkedHashSet<>();
         for (Employee emp : employeeProvider.findAll()) {
-            employeeCombo.addItem(new FilterOption(
+            empOptions.add(new FilterOption(
                     emp.getEmployeeId(),
                     emp.getEmployeeId() + " — " + emp.getFullName()));
             departments.add(emp.getDepartment());
+        }
+        employeeCombo.setItems(empOptions);
+        if (prevEmp != null) {
+            employeeCombo.selectByPredicate(opt -> prevEmp.equals(opt.value));
         }
 
         departmentCombo.removeAllItems();
@@ -256,6 +269,8 @@ public class StatisticsPanel extends JPanel {
 
         void setData(List<AttendanceStatistics> rows) {
             this.items = rows == null ? new ArrayList<>() : new ArrayList<>(rows);
+            this.items.sort(Comparator.comparing(AttendanceStatistics::getTotalHours).reversed()
+                    .thenComparing(AttendanceStatistics::getEmployeeId));
             int rowsCount = Math.max(1, this.items.size());
             setPreferredSize(new Dimension(400, Math.max(110, rowsCount * 30 + 12)));
             revalidate();

@@ -48,6 +48,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SortOrder;
 import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
 
@@ -68,10 +69,11 @@ public class AccessSimulationPanel extends JPanel {
     private final Runnable requireAdmin;
     private final CardPhotoService photoService;
 
-    private final JComboBox<SelectOption> cardCombo = new JComboBox<>();
+    private final SearchableSelector<SelectOption> cardCombo = new SearchableSelector<>(
+            opt -> opt.id, opt -> opt.label, 260);
     private final JComboBox<SelectOption> areaCombo = new JComboBox<>();
     private final JPanel zoneButtonsPanel = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 6, 3));
-    private final JTextField attemptTimeField = new JTextField(19);
+    private final DateTimePickerField attemptTimeField = new DateTimePickerField(DateTimePickerField.Mode.DATE_TIME, 19);
     private final JComboBox<CardStatus> quickStatusCombo = new JComboBox<>(CardStatus.values());
     private final JCheckBox quickPinBox = new JCheckBox("PIN đã xác thực");
     private final JCheckBox quickCryptoBox = new JCheckBox("AES/RSA hợp lệ");
@@ -139,15 +141,35 @@ public class AccessSimulationPanel extends JPanel {
         this.onGatewayActivity = onGatewayActivity;
         this.photoService = photoService;
 
-        setLayout(new BorderLayout(12, 12));
+        setLayout(new BorderLayout(12, 10));
         setBackground(UiTheme.APP_BG);
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
-        add(buildSimulationForm(), BorderLayout.NORTH);
-        add(buildLogTable(), BorderLayout.CENTER);
-        decisionBanner.setFont(decisionBanner.getFont().deriveFont(Font.BOLD, 14f));
+        // Sticky top row: compact title card on left + fixed Allow/Deny decision banner on right
+        JPanel stickyTop = new JPanel(new BorderLayout(12, 0));
+        stickyTop.setOpaque(false);
+        JPanel titlePill = UiTheme.createCardPanel(new BorderLayout());
+        titlePill.setBorder(BorderFactory.createEmptyBorder(8, 14, 8, 14));
+        JLabel titleLbl = new JLabel("Kiểm tra qua cửa");
+        titleLbl.setFont(titleLbl.getFont().deriveFont(Font.BOLD, 15f));
+        titleLbl.setForeground(UiTheme.TEXT_PRIMARY);
+        JLabel subLbl = new JLabel("Quẹt thẻ mô phỏng & kết quả tức thời");
+        subLbl.setFont(subLbl.getFont().deriveFont(Font.PLAIN, 11.5f));
+        subLbl.setForeground(UiTheme.TEXT_SECONDARY);
+        titlePill.add(titleLbl, BorderLayout.NORTH);
+        titlePill.add(subLbl, BorderLayout.SOUTH);
+        stickyTop.add(titlePill, BorderLayout.WEST);
+
+        decisionBanner.setFont(decisionBanner.getFont().deriveFont(Font.BOLD, 13.5f));
         UiTheme.setNeutralBanner(decisionBanner, "Chọn thẻ, khu vực, thời điểm và nhấn Kiểm tra ra vào.");
-        add(decisionBanner, BorderLayout.SOUTH);
+        stickyTop.add(decisionBanner, BorderLayout.CENTER);
+        add(stickyTop, BorderLayout.NORTH);
+
+        JPanel pageBody = new JPanel(new BorderLayout(0, 12));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(buildSimulationForm(), BorderLayout.NORTH);
+        pageBody.add(buildLogTable(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         refreshData();
     }
@@ -164,6 +186,7 @@ public class AccessSimulationPanel extends JPanel {
     public void setScope(boolean admin, String employeeId) {
         this.adminScope = admin;
         this.restrictedEmployeeId = admin ? null : employeeId;
+        cardCombo.setSearchable(admin);
         setAdminAccess(admin);
         if (!admin) {
             attemptTimeField.setText(LocalDateTime.now().format(UiTheme.DATE_TIME_FMT));
@@ -200,8 +223,7 @@ public class AccessSimulationPanel extends JPanel {
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
-        cardCombo.setPreferredSize(new Dimension(240, 34));
-        cardCombo.addActionListener(e -> syncQuickCardControls());
+        cardCombo.addSelectionListener(this::syncQuickCardControls);
         form.add(cardCombo, gbc);
 
         gbc.gridx = 2;
@@ -322,8 +344,8 @@ public class AccessSimulationPanel extends JPanel {
                 "Lịch sử các lượt quẹt thẻ qua cửa kèm mã lý do cho phép hoặc từ chối"), BorderLayout.NORTH);
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
-        JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        UiTheme.enableTableSorting(table, 4, SortOrder.DESCENDING, "Chi tiết");
+        JScrollPane scrollPane = UiTheme.createTableScrollPane(table, 10);
         tableCard.add(scrollPane, BorderLayout.CENTER);
         return tableCard;
     }
@@ -484,7 +506,7 @@ public class AccessSimulationPanel extends JPanel {
                 ? ((SelectOption) areaCombo.getSelectedItem()).id
                 : null;
 
-        cardCombo.removeAllItems();
+        List<SelectOption> cardOptions = new ArrayList<>();
         for (VirtualCard card : cardProvider.findAll()) {
             if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(card.getEmployeeId()))) {
                 continue;
@@ -492,9 +514,13 @@ public class AccessSimulationPanel extends JPanel {
             String empInfo = employeeProvider.findById(card.getEmployeeId())
                     .map(Employee::getFullName)
                     .orElse(card.getEmployeeId());
-            cardCombo.addItem(new SelectOption(
+            cardOptions.add(new SelectOption(
                     card.getCardId(),
                     card.getCardId() + " — " + empInfo + " [" + card.getStatus() + "]"));
+        }
+        cardCombo.setItems(cardOptions);
+        if (prevCard != null) {
+            cardCombo.selectByPredicate(opt -> prevCard.equals(opt.id));
         }
 
         areaCombo.removeAllItems();
@@ -504,7 +530,6 @@ public class AccessSimulationPanel extends JPanel {
                     area.getAreaId() + " — " + area.getAreaName()));
         }
 
-        restoreSelection(cardCombo, prevCard);
         restoreSelection(areaCombo, prevArea);
         rebuildZoneButtons();
         syncQuickCardControls();

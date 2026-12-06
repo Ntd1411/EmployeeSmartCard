@@ -31,6 +31,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.SortOrder;
 import javax.swing.table.DefaultTableModel;
 
 /**
@@ -85,8 +86,11 @@ public final class DashboardPanel extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(16, 18, 16, 18));
 
         rebuildKpiCards();
-        add(kpiRow, BorderLayout.NORTH);
-        add(buildCenterContent(), BorderLayout.CENTER);
+        JPanel pageBody = new JPanel(new BorderLayout(0, 14));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(kpiRow, BorderLayout.NORTH);
+        pageBody.add(buildCenterContent(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         refreshData();
     }
@@ -133,13 +137,14 @@ public final class DashboardPanel extends JPanel {
 
         JTable table = new JTable(activityModel);
         UiTheme.styleTable(table);
+        UiTheme.enableTableSorting(table, 0, SortOrder.DESCENDING, "Chi tiết");
         table.getColumnModel().getColumn(0).setPreferredWidth(135);
         table.getColumnModel().getColumn(1).setPreferredWidth(85);
         table.getColumnModel().getColumn(2).setPreferredWidth(145);
         table.getColumnModel().getColumn(3).setPreferredWidth(112);
         table.getColumnModel().getColumn(4).setPreferredWidth(104);
         table.getColumnModel().getColumn(5).setPreferredWidth(175);
-        activityCard.add(new JScrollPane(table), BorderLayout.CENTER);
+        activityCard.add(UiTheme.createTableScrollPane(table, 10), BorderLayout.CENTER);
 
         JPanel rightCol = new JPanel();
         rightCol.setLayout(new BoxLayout(rightCol, BoxLayout.Y_AXIS));

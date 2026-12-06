@@ -34,6 +34,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SortOrder;
 import javax.swing.SwingConstants;
 import javax.swing.Timer;
 import javax.swing.table.DefaultTableModel;
@@ -53,9 +54,10 @@ public class AttendancePanel extends JPanel {
     private final Runnable onGatewayActivity;
     private final CardPhotoService photoService;
 
-    private final JComboBox<CardOption> cardCombo = new JComboBox<>();
+    private final SearchableSelector<CardOption> cardCombo = new SearchableSelector<>(
+            opt -> opt.cardId, opt -> opt.label, 280);
     private final JLabel cardInfoLabel = new JLabel("-");
-    private final JTextField timestampField = new JTextField(19);
+    private final DateTimePickerField timestampField = new DateTimePickerField(DateTimePickerField.Mode.DATE_TIME, 19);
     private final JCheckBox useCurrentTimeCheckbox = new JCheckBox("Tự lấy giờ hiện tại", true);
     private final JButton nowButton = new JButton("Giờ hiện tại");
     private final JCheckBox allowOrphanCheckbox = new JCheckBox("Cho phép ghi ca thiếu cặp (test)");
@@ -101,15 +103,19 @@ public class AttendancePanel extends JPanel {
         this.onGatewayActivity = onGatewayActivity;
         this.photoService = photoService;
 
-        setLayout(new BorderLayout(12, 12));
+        setLayout(new BorderLayout(12, 10));
         setBackground(UiTheme.APP_BG);
         setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
 
-        add(buildControlPanel(), BorderLayout.NORTH);
-        add(buildTablePanel(), BorderLayout.CENTER);
         statusBanner.setFont(statusBanner.getFont().deriveFont(Font.BOLD, 13f));
-        add(statusBanner, BorderLayout.SOUTH);
         UiTheme.setNeutralBanner(statusBanner, "Chọn thẻ và nhấn Vào ca / Ra ca để chấm công.");
+        add(statusBanner, BorderLayout.NORTH);
+
+        JPanel pageBody = new JPanel(new BorderLayout(0, 12));
+        pageBody.setBackground(UiTheme.APP_BG);
+        pageBody.add(buildControlPanel(), BorderLayout.NORTH);
+        pageBody.add(buildTablePanel(), BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
 
         startLiveClock();
         refreshData();
@@ -177,8 +183,7 @@ public class AttendancePanel extends JPanel {
         gbc.gridx = 1;
         gbc.fill = GridBagConstraints.HORIZONTAL;
         gbc.weightx = 1.0;
-        cardCombo.setPreferredSize(new Dimension(260, 34));
-        cardCombo.addActionListener(e -> updateSelectedCardInfo());
+        cardCombo.addSelectionListener(this::updateSelectedCardInfo);
         form.add(cardCombo, gbc);
 
         gbc.gridx = 0;
@@ -273,8 +278,8 @@ public class AttendancePanel extends JPanel {
 
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
-        JScrollPane scrollPane = new JScrollPane(table);
-        scrollPane.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        UiTheme.enableTableSorting(table, 5, SortOrder.DESCENDING, "Ghi chú", "Nguồn");
+        JScrollPane scrollPane = UiTheme.createTableScrollPane(table, 10);
         tableCard.add(scrollPane, BorderLayout.CENTER);
         return tableCard;
     }
@@ -317,6 +322,7 @@ public class AttendancePanel extends JPanel {
     public void setScope(boolean admin, String employeeId) {
         this.adminScope = admin;
         this.restrictedEmployeeId = admin ? null : employeeId;
+        cardCombo.setSearchable(admin);
         timeTools.setVisible(admin);
         if (!admin) {
             useCurrentTimeCheckbox.setSelected(true);
@@ -336,7 +342,7 @@ public class AttendancePanel extends JPanel {
         String prevCardId = cardCombo.getSelectedItem() instanceof CardOption
                 ? ((CardOption) cardCombo.getSelectedItem()).cardId
                 : null;
-        cardCombo.removeAllItems();
+        List<CardOption> cardOptions = new ArrayList<>();
         for (VirtualCard card : cardProvider.findAll()) {
             if (!adminScope && (restrictedEmployeeId == null || !restrictedEmployeeId.equals(card.getEmployeeId()))) {
                 continue;
@@ -344,16 +350,12 @@ public class AttendancePanel extends JPanel {
             String empName = employeeProvider.findById(card.getEmployeeId())
                     .map(Employee::getFullName)
                     .orElse("Không rõ");
-            cardCombo.addItem(new CardOption(card.getCardId(),
+            cardOptions.add(new CardOption(card.getCardId(),
                     card.getCardId() + " — " + empName + " [" + card.getStatus() + "]"));
         }
+        cardCombo.setItems(cardOptions);
         if (prevCardId != null) {
-            for (int i = 0; i < cardCombo.getItemCount(); i++) {
-                if (prevCardId.equals(cardCombo.getItemAt(i).cardId)) {
-                    cardCombo.setSelectedIndex(i);
-                    break;
-                }
-            }
+            cardCombo.selectByPredicate(opt -> prevCardId.equals(opt.cardId));
         }
         updateSelectedCardInfo();
         refreshTable();

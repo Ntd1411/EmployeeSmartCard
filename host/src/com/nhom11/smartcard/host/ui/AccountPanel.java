@@ -20,7 +20,9 @@ import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.RenderingHints;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -32,6 +34,7 @@ import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.SortOrder;
 import javax.swing.table.DefaultTableModel;
 
 /** Local account & profile panel. Authentication is not card-side security. */
@@ -46,7 +49,7 @@ public final class AccountPanel extends JPanel {
     private final JLabel sessionLabel = new JLabel();
     private final DefaultTableModel model = UiTheme.readOnlyTableModel("Tài khoản", "Vai trò", "Mã nhân viên gắn kết");
     private final JTable table = new JTable(model);
-    private final JScrollPane tableScroll = new JScrollPane(table);
+    private final JScrollPane tableScroll;
     private final JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
 
     private final JPanel userProfileCard = UiTheme.createCardPanel(new BorderLayout(18, 10));
@@ -62,7 +65,8 @@ public final class AccountPanel extends JPanel {
 
     private final JPanel photoSection = new JPanel(new BorderLayout(6, 6));
     private final JPanel adminCardPickerRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-    private final JComboBox<CardPhotoOption> adminCardCombo = new JComboBox<>();
+    private final SearchableSelector<CardPhotoOption> adminCardCombo = new SearchableSelector<>(
+            opt -> opt.cardId, opt -> opt.label, 280);
     private final EmployeePhotoWidget photoWidget;
 
     private final JButton setup = new JButton("Tạo quản trị viên đầu tiên");
@@ -108,13 +112,14 @@ public final class AccountPanel extends JPanel {
         UiTheme.stylePrimaryButton(add);
         UiTheme.styleSecondaryButton(edit);
         UiTheme.styleDangerButton(delete);
+        // CRUD + increasing danger order left -> right
         actions.add(sessionLabel);
         actions.add(setup);
         actions.add(login);
-        actions.add(changePass);
-        actions.add(logout);
         actions.add(add);
         actions.add(edit);
+        actions.add(changePass);
+        actions.add(logout);
         actions.add(delete);
 
         JPanel leftProfile = new JPanel(new BorderLayout(0, 14));
@@ -153,7 +158,8 @@ public final class AccountPanel extends JPanel {
         userProfileCard.add(ownCardWrap, BorderLayout.EAST);
 
         UiTheme.styleTable(table);
-        tableScroll.setBorder(BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        UiTheme.enableTableSorting(table, 0, SortOrder.ASCENDING);
+        tableScroll = UiTheme.createTableScrollPane(table, 10);
         tableCard.add(UiTheme.createSectionHeader(
                 "Danh sách tài khoản hệ thống",
                 "Quản lý phân quyền ADMIN / USER và mã nhân viên gắn kết"), BorderLayout.NORTH);
@@ -165,15 +171,15 @@ public final class AccountPanel extends JPanel {
             JLabel pickerLbl = new JLabel("Chọn thẻ để xem / nạp ảnh:");
             pickerLbl.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
             adminCardPickerRow.add(pickerLbl);
-            adminCardCombo.addActionListener(e -> {
+            adminCardCombo.setSearchable(true);
+            adminCardCombo.addSelectionListener(() -> {
                 if (accounts.isAdmin()) {
-                    CardPhotoOption opt = (CardPhotoOption) adminCardCombo.getSelectedItem();
+                    CardPhotoOption opt = adminCardCombo.getSelectedItem();
                     photoWidget.setTargetCard(opt == null ? null : opt.cardId, true);
                 }
             });
             adminCardPickerRow.add(adminCardCombo);
             JPanel photoCard = UiTheme.createCardPanel(new BorderLayout(6, 6));
-            UiTheme.styleField(adminCardCombo, 260);
             photoCard.add(adminCardPickerRow, BorderLayout.NORTH);
             photoCard.add(photoWidget, BorderLayout.CENTER);
             photoSection.add(photoCard, BorderLayout.CENTER);
@@ -188,7 +194,7 @@ public final class AccountPanel extends JPanel {
         }
 
         add(actions, BorderLayout.NORTH);
-        add(center, BorderLayout.CENTER);
+        add(UiTheme.wrapScrollablePage(center), BorderLayout.CENTER);
 
         setup.addActionListener(e -> credentials(true));
         login.addActionListener(e -> credentials(false));
@@ -294,28 +300,24 @@ public final class AccountPanel extends JPanel {
         }
         adminCardPickerRow.setVisible(admin);
         if (admin) {
-            String prevCard = adminCardCombo.getSelectedItem() instanceof CardPhotoOption
-                    ? ((CardPhotoOption) adminCardCombo.getSelectedItem()).cardId
+            String prevCard = adminCardCombo.getSelectedItem() != null
+                    ? adminCardCombo.getSelectedItem().cardId
                     : null;
-            adminCardCombo.removeAllItems();
+            List<CardPhotoOption> cardOptions = new ArrayList<>();
             if (cards != null) {
                 for (VirtualCard vc : cards.findAll()) {
                     String empName = employees == null ? vc.getEmployeeId()
                             : employees.findById(vc.getEmployeeId()).map(Employee::getFullName).orElse(vc.getEmployeeId());
-                    adminCardCombo.addItem(new CardPhotoOption(
+                    cardOptions.add(new CardPhotoOption(
                             vc.getCardId(),
                             vc.getCardId() + " — " + empName + " [" + vc.getStatus() + "]"));
                 }
             }
+            adminCardCombo.setItems(cardOptions);
             if (prevCard != null) {
-                for (int i = 0; i < adminCardCombo.getItemCount(); i++) {
-                    if (prevCard.equals(adminCardCombo.getItemAt(i).cardId)) {
-                        adminCardCombo.setSelectedIndex(i);
-                        break;
-                    }
-                }
+                adminCardCombo.selectByPredicate(opt -> prevCard.equals(opt.cardId));
             }
-            CardPhotoOption selected = (CardPhotoOption) adminCardCombo.getSelectedItem();
+            CardPhotoOption selected = adminCardCombo.getSelectedItem();
             photoWidget.setTargetCard(selected == null ? null : selected.cardId, true);
         } else {
             String empId = accounts.currentEmployeeId();
@@ -466,25 +468,26 @@ public final class AccountPanel extends JPanel {
         name.setEditable(!isEdit);
         JPasswordField pass = new JPasswordField();
         JComboBox<AccountService.Role> role = new JComboBox<>(AccountService.Role.values());
-        JComboBox<EmployeeLinkOption> empCombo = new JComboBox<>();
-        empCombo.addItem(new EmployeeLinkOption(null, "-- Không gắn nhân viên --"));
+        SearchableSelector<EmployeeLinkOption> empCombo = new SearchableSelector<>(
+                opt -> opt.employeeId == null ? "" : opt.employeeId,
+                EmployeeLinkOption::toString,
+                260);
+        empCombo.setSearchable(true);
+        List<EmployeeLinkOption> empOptions = new ArrayList<>();
+        empOptions.add(new EmployeeLinkOption(null, "-- Không gắn nhân viên --"));
         if (employees != null) {
             for (Employee e : employees.findAll()) {
-                empCombo.addItem(new EmployeeLinkOption(
+                empOptions.add(new EmployeeLinkOption(
                         e.getEmployeeId(),
                         e.getEmployeeId() + " — " + e.getFullName()));
             }
         }
+        empCombo.setItems(empOptions);
         if (isEdit) {
             role.setSelectedItem(AccountService.Role.valueOf((String) model.getValueAt(table.convertRowIndexToModel(row), 1)));
             String currentEmp = accounts.employeeIdOf(existingName);
             if (currentEmp != null) {
-                for (int i = 0; i < empCombo.getItemCount(); i++) {
-                    if (currentEmp.equals(empCombo.getItemAt(i).employeeId)) {
-                        empCombo.setSelectedIndex(i);
-                        break;
-                    }
-                }
+                empCombo.selectByPredicate(opt -> currentEmp.equals(opt.employeeId));
             }
         }
         JPanel p = new JPanel(new GridLayout(0, 2, 6, 6));
