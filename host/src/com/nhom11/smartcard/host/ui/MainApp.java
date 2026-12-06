@@ -396,9 +396,11 @@ public class MainApp {
             if (policyPanels[1] != null) policyPanels[1].refreshData();
         };
         AccessPolicyPanel rulesPolicyPanel = new AccessPolicyPanel(
-                policyProvider, employeeProvider, afterPolicyChange, AccessPolicyPanel.Mode.RULES_ONLY);
+                policyProvider, employeeProvider, afterPolicyChange, AccessPolicyPanel.Mode.RULES_ONLY,
+                orgRepo::listDepartments, orgRepo::listPositions);
         AccessPolicyPanel grantsPolicyPanel = new AccessPolicyPanel(
-                policyProvider, employeeProvider, afterPolicyChange, AccessPolicyPanel.Mode.GRANTS_ONLY);
+                policyProvider, employeeProvider, afterPolicyChange, AccessPolicyPanel.Mode.GRANTS_ONLY,
+                orgRepo::listDepartments, orgRepo::listPositions);
         policyPanels[0] = rulesPolicyPanel;
         policyPanels[1] = grantsPolicyPanel;
 

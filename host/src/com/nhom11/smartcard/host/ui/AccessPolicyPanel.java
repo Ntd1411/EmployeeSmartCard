@@ -11,8 +11,15 @@ import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
+import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
@@ -23,51 +30,74 @@ import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+import javax.swing.SortOrder;
 import javax.swing.table.DefaultTableModel;
 
-/** Host-side administrative panel; authorization is enforced by the configured provider. */
+/** Host-side administrative panel for US01 (Permanent Rules) and US02 (Temporary Exceptions). */
 public final class AccessPolicyPanel extends JPanel {
     public enum Mode { BOTH, RULES_ONLY, GRANTS_ONLY }
+
+    private static final String ANY_OPTION = "(Không giới hạn)";
 
     private final ManageableAccessPolicyProvider policies;
     private final EmployeeProvider employees;
     private final Runnable afterChange;
+    private final Supplier<List<String>> departmentsSupplier;
+    private final Supplier<List<String>> positionsSupplier;
+
+    private final JLabel statusBanner = new JLabel(
+            "Chính sách truy cập lưu trên CSDL Host; các thay đổi áp dụng ngay cho lần quẹt thẻ tiếp theo.");
     private final DefaultTableModel ruleModel = UiTheme.readOnlyTableModel(
             "Mã", "Khu vực", "Phòng ban", "Chức vụ", "Kết hợp", "Bật");
     private final DefaultTableModel grantModel = UiTheme.readOnlyTableModel(
             "Mã", "Nhân viên", "Khu vực", "Loại", "Bắt đầu", "Kết thúc", "Thu hồi", "Lý do");
     private final JTable ruleTable = new JTable(ruleModel);
     private final JTable grantTable = new JTable(grantModel);
-    private List<AccessRule> visibleRules;
-    private List<TemporaryGrant> visibleGrants;
+    private List<AccessRule> visibleRules = List.of();
+    private List<TemporaryGrant> visibleGrants = List.of();
 
     public AccessPolicyPanel(ManageableAccessPolicyProvider policies, EmployeeProvider employees, Runnable afterChange) {
-        this(policies, employees, afterChange, Mode.BOTH);
+        this(policies, employees, afterChange, Mode.BOTH, null, null);
     }
 
     public AccessPolicyPanel(ManageableAccessPolicyProvider policies, EmployeeProvider employees,
             Runnable afterChange, Mode mode) {
+        this(policies, employees, afterChange, mode, null, null);
+    }
+
+    public AccessPolicyPanel(
+            ManageableAccessPolicyProvider policies,
+            EmployeeProvider employees,
+            Runnable afterChange,
+            Mode mode,
+            Supplier<List<String>> departmentsSupplier,
+            Supplier<List<String>> positionsSupplier) {
         super(new BorderLayout(10, 10));
         setBackground(UiTheme.APP_BG);
-        setBorder(javax.swing.BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
         this.policies = policies;
         this.employees = employees;
-        this.afterChange = afterChange;
-        JLabel note = new JLabel("Chính sách truy cập lưu trên CSDL Host; các thay đổi áp dụng ngay cho lần quẹt thẻ tiếp theo.");
-        note.setForeground(UiTheme.TEXT_SECONDARY);
-        add(note, BorderLayout.NORTH);
+        this.afterChange = afterChange != null ? afterChange : () -> { };
+        this.departmentsSupplier = departmentsSupplier;
+        this.positionsSupplier = positionsSupplier;
+
+        UiTheme.setNeutralBanner(statusBanner, statusBanner.getText());
+        add(statusBanner, BorderLayout.NORTH);
+
         if (mode == Mode.RULES_ONLY) {
-            add(rulesPanel(), BorderLayout.CENTER);
+            add(UiTheme.wrapScrollablePage(rulesPanel()), BorderLayout.CENTER);
         } else if (mode == Mode.GRANTS_ONLY) {
-            add(grantsPanel(), BorderLayout.CENTER);
+            add(UiTheme.wrapScrollablePage(grantsPanel()), BorderLayout.CENTER);
         } else {
             JTabbedPane tabs = new JTabbedPane();
-            tabs.addTab("Quy tắc cố định", rulesPanel());
-            tabs.addTab("Ngoại lệ & Quyền tạm", grantsPanel());
+            tabs.addTab("Quy tắc cố định", UiTheme.wrapScrollablePage(rulesPanel()));
+            tabs.addTab("Ngoại lệ & Quyền tạm", UiTheme.wrapScrollablePage(grantsPanel()));
             add(tabs, BorderLayout.CENTER);
         }
         refreshData();
     }
+
     private JPanel rulesPanel() {
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
         card.add(UiTheme.createSectionHeader("Quy tắc truy cập theo phòng ban / chức vụ", null), BorderLayout.NORTH);
@@ -85,15 +115,19 @@ public final class AccessPolicyPanel extends JPanel {
             if (row < 0) { message("Hãy chọn một quy tắc."); return; }
             editRule(visibleRules.get(ruleTable.convertRowIndexToModel(row)));
         });
-        buttons.add(add); buttons.add(edit);
+        buttons.add(add);
+        buttons.add(edit);
         panel.add(buttons, BorderLayout.NORTH);
+
         UiTheme.styleTable(ruleTable);
-        JScrollPane sp = new JScrollPane(ruleTable);
-        sp.setBorder(javax.swing.BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        ruleTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UiTheme.enableTableSorting(ruleTable, 1, SortOrder.ASCENDING);
+        JScrollPane sp = UiTheme.createTableScrollPane(ruleTable, 10);
         panel.add(sp, BorderLayout.CENTER);
         card.add(panel, BorderLayout.CENTER);
         return card;
     }
+
     private JPanel grantsPanel() {
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
         card.add(UiTheme.createSectionHeader("Ngoại lệ & Quyền truy cập khu vực có thời hạn (Cấp / Cấm)", null), BorderLayout.NORTH);
@@ -121,14 +155,19 @@ public final class AccessPolicyPanel extends JPanel {
             try {
                 policies.saveGrant(new TemporaryGrant(g.getGrantId(), g.getEmployeeId(), g.getAreaId(),
                         g.getStartTime(), g.getEndTime(), true, g.getReason(), g.getEffect()));
+                UiTheme.setBanner(statusBanner, true, "Đã thu hồi ngoại lệ " + g.getGrantId() + ".");
                 changed();
             } catch (Exception ex) { showError(ex); }
         });
-        buttons.add(add); buttons.add(edit); buttons.add(revoke);
+        buttons.add(add);
+        buttons.add(edit);
+        buttons.add(revoke);
         panel.add(buttons, BorderLayout.NORTH);
+
         UiTheme.styleTable(grantTable);
-        JScrollPane sp = new JScrollPane(grantTable);
-        sp.setBorder(javax.swing.BorderFactory.createLineBorder(UiTheme.CARD_BORDER));
+        grantTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        UiTheme.enableTableSorting(grantTable, 4, SortOrder.DESCENDING, "Lý do");
+        JScrollPane sp = UiTheme.createTableScrollPane(grantTable, 10);
         panel.add(sp, BorderLayout.CENTER);
         JLabel hint = new JLabel("Ưu tiên: Cấm tạm (DENY) > Cố định (ALLOW) > Cấp tạm (ALLOW) > Mặc định DENY. Giờ địa phương.");
         hint.setForeground(UiTheme.TEXT_SECONDARY);
@@ -136,104 +175,347 @@ public final class AccessPolicyPanel extends JPanel {
         card.add(panel, BorderLayout.CENTER);
         return card;
     }
+
     private TemporaryGrant selectedGrant() {
         int row = grantTable.getSelectedRow();
-        if (row < 0) { message("Hãy chọn một quyền tạm thời."); return null; }
+        if (row < 0) { message("Hãy chọn một ngoại lệ / quyền tạm."); return null; }
         return visibleGrants.get(grantTable.convertRowIndexToModel(row));
     }
+
     private void editRule(AccessRule old) {
         JComboBox<Area> area = new JComboBox<>(policies.findAllAreas().toArray(Area[]::new));
-        JTextField department = new JTextField(old == null || old.getDepartment() == null ? "" : old.getDepartment());
-        JTextField position = new JTextField(old == null || old.getPosition() == null ? "" : old.getPosition());
+        JComboBox<String> department = buildMasterCombo(departmentsSupplier, true, old == null ? null : old.getDepartment());
+        JComboBox<String> position = buildMasterCombo(positionsSupplier, false, old == null ? null : old.getPosition());
         JComboBox<AccessRule.MatchMode> mode = new JComboBox<>(AccessRule.MatchMode.values());
         JCheckBox enabled = new JCheckBox("Đang bật", old == null || old.isEnabled());
         if (old != null) {
             selectArea(area, old.getAreaId());
             mode.setSelectedItem(old.getMatchMode());
         }
-        JPanel form = new JPanel(new GridLayout(0, 2, 4, 4));
+        JPanel form = new JPanel(new GridLayout(0, 2, 6, 6));
         addField(form, "Khu vực", area);
-        addField(form, "Phòng ban (có thể để trống)", department);
-        addField(form, "Chức vụ (có thể để trống)", position);
-        addField(form, "Khi điền cả hai: OR hoặc AND", mode);
+        addField(form, "Phòng ban", department);
+        addField(form, "Chức vụ", position);
+        addField(form, "Khi chọn cả hai: OR hoặc AND", mode);
         addField(form, "Trạng thái", enabled);
         if (JOptionPane.showConfirmDialog(this, form, old == null ? "Tạo quy tắc" : "Sửa quy tắc",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
         try {
             Area a = (Area) area.getSelectedItem();
             if (a == null) throw new IllegalArgumentException("Chưa có khu vực.");
-            AccessRule r = new AccessRule(old == null ? newId("RULE") : old.getRuleId(), a.getAreaId(),
-                    department.getText(), position.getText(), (AccessRule.MatchMode) mode.getSelectedItem(), enabled.isSelected());
-            policies.saveRule(r);
+            String deptVal = parseComboOptional(department);
+            String posVal = parseComboOptional(position);
+            AccessRule candidate = new AccessRule(
+                    old == null ? newId("RULE") : old.getRuleId(),
+                    a.getAreaId(),
+                    deptVal,
+                    posVal,
+                    (AccessRule.MatchMode) mode.getSelectedItem(),
+                    enabled.isSelected());
+
+            Optional<AccessRule> dupOpt = findDuplicateRule(policies.listRules(), candidate);
+            if (dupOpt.isPresent()) {
+                AccessRule dup = dupOpt.get();
+                if (dup.isEnabled()) {
+                    JOptionPane.showMessageDialog(this,
+                            "Quy tắc '" + dup.getRuleId() + "' với cùng tiêu chí đã tồn tại và đang bật.\n"
+                                    + "Không thể tạo quy tắc trùng lặp.",
+                            "Trùng quy tắc cố định",
+                            JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                int confirm = JOptionPane.showConfirmDialog(this,
+                        "Quy tắc '" + dup.getRuleId() + "' đã tồn tại và đang ở trạng thái tắt.\n"
+                                + "Xác nhận bật lại quy tắc này?",
+                        "Quy tắc đã tồn tại (đang tắt)",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.QUESTION_MESSAGE);
+                if (confirm == JOptionPane.YES_OPTION) {
+                    AccessRule reactivated = new AccessRule(
+                            dup.getRuleId(), dup.getAreaId(), dup.getDepartment(), dup.getPosition(),
+                            dup.getMatchMode(), true);
+                    policies.saveRule(reactivated);
+                    UiTheme.setBanner(statusBanner, true, "Đã bật lại quy tắc cố định " + dup.getRuleId() + ".");
+                    changed();
+                }
+                return;
+            }
+
+            policies.saveRule(candidate);
+            UiTheme.setBanner(statusBanner, true,
+                    (old == null ? "Đã tạo quy tắc cố định " : "Đã cập nhật quy tắc ") + candidate.getRuleId() + ".");
             changed();
         } catch (Exception ex) { showError(ex); }
     }
+
     private void editGrant(TemporaryGrant old) {
         if (old != null && old.isRevoked()) { message("Ngoại lệ đã thu hồi không thể sửa; hãy tạo mới."); return; }
-        JComboBox<Employee> employee = new JComboBox<>(employees.findAll().toArray(Employee[]::new));
+        List<Employee> empList = employees.findAll();
+        SearchableSelector<Employee> employeeSelector = new SearchableSelector<>(
+                Employee::getEmployeeId,
+                emp -> emp.getEmployeeId() + " — " + emp.getFullName() + " (" + emp.getDepartment() + ")",
+                300);
+        employeeSelector.setSearchable(true);
+        employeeSelector.setItems(empList);
+
         JComboBox<Area> area = new JComboBox<>(policies.findAllAreas().toArray(Area[]::new));
         JComboBox<TemporaryGrant.Effect> effect = new JComboBox<>(TemporaryGrant.Effect.values());
         LocalDateTime now = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
-        JTextField start = new JTextField(old == null
-                ? now.toString().replace('T', ' ')
-                : old.getStartTime().toString().replace('T', ' '));
-        JTextField end = new JTextField(old == null
-                ? now.plusHours(2).toString().replace('T', ' ')
-                : old.getEndTime().toString().replace('T', ' '));
+        DateTimePickerField start = new DateTimePickerField(DateTimePickerField.Mode.DATE_TIME, 18);
+        DateTimePickerField end = new DateTimePickerField(DateTimePickerField.Mode.DATE_TIME, 18);
+        start.setText(old == null ? now.format(UiTheme.DATE_TIME_FMT) : old.getStartTime().format(UiTheme.DATE_TIME_FMT));
+        end.setText(old == null ? now.plusHours(2).format(UiTheme.DATE_TIME_FMT) : old.getEndTime().format(UiTheme.DATE_TIME_FMT));
         JTextField reason = new JTextField(old == null ? "" : old.getReason());
         if (old != null) {
             selectArea(area, old.getAreaId());
             effect.setSelectedItem(old.getEffect());
-            for (int i = 0; i < employee.getItemCount(); i++) {
-                if (employee.getItemAt(i).getEmployeeId().equals(old.getEmployeeId())) employee.setSelectedIndex(i);
-            }
+            employeeSelector.selectByPredicate(emp -> emp.getEmployeeId().equals(old.getEmployeeId()));
         }
-        JPanel form = new JPanel(new GridLayout(0, 2, 4, 4));
-        addField(form, "Nhân viên", employee);
+        JPanel form = new JPanel(new GridLayout(0, 2, 6, 6));
+        addField(form, "Nhân viên", employeeSelector);
         addField(form, "Khu vực", area);
         addField(form, "Loại (ALLOW = Cấp / DENY = Cấm)", effect);
-        addField(form, "Bắt đầu (yyyy-MM-dd HH:mm[:ss])", start);
-        addField(form, "Kết thúc (yyyy-MM-dd HH:mm[:ss])", end);
+        addField(form, "Bắt đầu (yyyy-MM-dd HH:mm:ss)", start);
+        addField(form, "Kết thúc (yyyy-MM-dd HH:mm:ss)", end);
         addField(form, "Lý do", reason);
         if (JOptionPane.showConfirmDialog(this, form, old == null ? "Thêm ngoại lệ / quyền tạm" : "Sửa ngoại lệ / quyền tạm",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
         try {
-            Employee emp = (Employee) employee.getSelectedItem();
+            Employee emp = employeeSelector.getSelectedItem();
             Area a = (Area) area.getSelectedItem();
             TemporaryGrant.Effect chosenEffect = (TemporaryGrant.Effect) effect.getSelectedItem();
             if (emp == null || a == null || chosenEffect == null) {
                 throw new IllegalArgumentException("Chưa có nhân viên, khu vực hoặc loại ngoại lệ.");
             }
-            LocalDateTime from = LocalDateTime.parse(start.getText().trim().replace(' ', 'T'));
-            LocalDateTime to = LocalDateTime.parse(end.getText().trim().replace(' ', 'T'));
-            TemporaryGrant g = new TemporaryGrant(old == null ? newId("GRANT") : old.getGrantId(),
+            LocalDateTime from = UiTheme.parseDateTime(start.getText());
+            LocalDateTime to = UiTheme.parseDateTime(end.getText());
+            TemporaryGrant candidate = new TemporaryGrant(old == null ? newId("GRANT") : old.getGrantId(),
                     emp.getEmployeeId(), a.getAreaId(), from, to, false, reason.getText().trim(), chosenEffect);
-            policies.saveGrant(g);
+
+            GrantConflict conflict = analyzeGrantConflict(
+                    policies.listGrants(), policies.listRules(), emp, candidate, LocalDateTime.now());
+            if (conflict.type() == GrantConflict.Type.SAME_EFFECT_ACTIVE_OVERLAP) {
+                TemporaryGrant dup = conflict.conflictingGrant();
+                JOptionPane.showMessageDialog(this,
+                        "Đã tồn tại ngoại lệ cùng loại '" + dup.getGrantId() + "' (" + dup.getEffect()
+                                + ") trong khung giờ giao nhau:\n"
+                                + dup.getStartTime().format(UiTheme.DATE_TIME_FMT) + " → "
+                                + dup.getEndTime().format(UiTheme.DATE_TIME_FMT)
+                                + "\nHãy sửa trực tiếp bản ghi hiện có thay vì tạo trùng.",
+                        "Trùng khung giờ ngoại lệ",
+                        JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            if (conflict.type() == GrantConflict.Type.OPPOSITE_EFFECT_OVERLAP) {
+                TemporaryGrant other = conflict.conflictingGrant();
+                int confirm = JOptionPane.showConfirmDialog(this,
+                        "Nhân viên đang có ngoại lệ ngược loại '" + other.getGrantId() + "' (" + other.getEffect()
+                                + ") giao khung giờ (" + other.getStartTime().format(UiTheme.DATE_TIME_FMT)
+                                + " → " + other.getEndTime().format(UiTheme.DATE_TIME_FMT) + ").\n"
+                                + "Lưu ý: Cấm tạm (DENY) luôn ưu tiên cao hơn Cấp tạm (ALLOW).\nXác nhận vẫn lưu?",
+                        "Xung đột ngoại lệ ALLOW / DENY",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.WARNING_MESSAGE);
+                if (confirm != JOptionPane.YES_OPTION) {
+                    return;
+                }
+            } else if (conflict.type() == GrantConflict.Type.REVOKED_OVERLAP) {
+                TemporaryGrant rev = conflict.conflictingGrant();
+                int confirm = JOptionPane.showConfirmDialog(this,
+                        "Trước đây từng có ngoại lệ '" + rev.getGrantId() + "' đã thu hồi trong khung giờ này.\n"
+                                + "Xác nhận tạo ngoại lệ mới?",
+                        "Xác nhận tạo lại ngoại lệ",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.QUESTION_MESSAGE);
+                if (confirm != JOptionPane.YES_OPTION) {
+                    return;
+                }
+            } else if (conflict.type() == GrantConflict.Type.REDUNDANT_WITH_PERMANENT_RULE) {
+                AccessRule perm = conflict.matchingPermanentRule();
+                int confirm = JOptionPane.showConfirmDialog(this,
+                        "Nhân viên này đã có quy tắc cố định '" + perm.getRuleId()
+                                + "' đang bật cho khu vực này.\nVẫn muốn tạo quyền cấp tạm?",
+                        "Đã có quy tắc cố định",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.QUESTION_MESSAGE);
+                if (confirm != JOptionPane.YES_OPTION) {
+                    return;
+                }
+            }
+
+            policies.saveGrant(candidate);
+            UiTheme.setBanner(statusBanner, true,
+                    (old == null ? "Đã thêm ngoại lệ " : "Đã cập nhật ngoại lệ ") + candidate.getGrantId() + ".");
             changed();
         } catch (Exception ex) { showError(ex); }
     }
+
+    /** Finds an existing US01 rule with identical criteria (area, department, position, matchMode), ignoring self. */
+    public static Optional<AccessRule> findDuplicateRule(List<AccessRule> existing, AccessRule candidate) {
+        for (AccessRule r : existing) {
+            if (r.getRuleId().equals(candidate.getRuleId())) {
+                continue;
+            }
+            if (r.getAreaId().equals(candidate.getAreaId())
+                    && r.getMatchMode() == candidate.getMatchMode()
+                    && sameOptionalText(r.getDepartment(), candidate.getDepartment())
+                    && sameOptionalText(r.getPosition(), candidate.getPosition())) {
+                return Optional.of(r);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Evaluates all 5 US02 overlap/redundancy cases for a candidate TemporaryGrant. */
+    public static GrantConflict analyzeGrantConflict(
+            List<TemporaryGrant> existingGrants,
+            List<AccessRule> permanentRules,
+            Employee employee,
+            TemporaryGrant candidate,
+            LocalDateTime referenceNow) {
+        TemporaryGrant oppositeOverlap = null;
+        TemporaryGrant revokedOverlap = null;
+
+        for (TemporaryGrant g : existingGrants) {
+            if (g.getGrantId().equals(candidate.getGrantId())) {
+                continue;
+            }
+            if (!g.getEmployeeId().equals(candidate.getEmployeeId())
+                    || !g.getAreaId().equals(candidate.getAreaId())) {
+                continue;
+            }
+            if (!intervalsOverlap(g.getStartTime(), g.getEndTime(), candidate.getStartTime(), candidate.getEndTime())) {
+                continue;
+            }
+            if (g.isRevoked()) {
+                if (revokedOverlap == null) {
+                    revokedOverlap = g;
+                }
+                continue;
+            }
+            boolean alreadyExpired = referenceNow != null && g.getEndTime().isBefore(referenceNow);
+            if (g.getEffect() == candidate.getEffect() && !alreadyExpired) {
+                return new GrantConflict(GrantConflict.Type.SAME_EFFECT_ACTIVE_OVERLAP, g, null);
+            }
+            if (g.getEffect() != candidate.getEffect() && oppositeOverlap == null) {
+                oppositeOverlap = g;
+            }
+        }
+
+        if (oppositeOverlap != null) {
+            return new GrantConflict(GrantConflict.Type.OPPOSITE_EFFECT_OVERLAP, oppositeOverlap, null);
+        }
+        if (revokedOverlap != null) {
+            return new GrantConflict(GrantConflict.Type.REVOKED_OVERLAP, revokedOverlap, null);
+        }
+        if (candidate.getEffect() == TemporaryGrant.Effect.ALLOW && employee != null && permanentRules != null) {
+            for (AccessRule rule : permanentRules) {
+                if (rule.getAreaId().equals(candidate.getAreaId()) && rule.matches(employee)) {
+                    return new GrantConflict(GrantConflict.Type.REDUNDANT_WITH_PERMANENT_RULE, null, rule);
+                }
+            }
+        }
+        return new GrantConflict(GrantConflict.Type.NONE, null, null);
+    }
+
+    private static boolean intervalsOverlap(LocalDateTime s1, LocalDateTime e1, LocalDateTime s2, LocalDateTime e2) {
+        return !s1.isAfter(e2) && !s2.isAfter(e1);
+    }
+
+    private static boolean sameOptionalText(String a, String b) {
+        String na = a == null ? "" : a.trim();
+        String nb = b == null ? "" : b.trim();
+        return na.equalsIgnoreCase(nb);
+    }
+
+    public record GrantConflict(Type type, TemporaryGrant conflictingGrant, AccessRule matchingPermanentRule) {
+        public enum Type {
+            NONE,
+            SAME_EFFECT_ACTIVE_OVERLAP,
+            OPPOSITE_EFFECT_OVERLAP,
+            REVOKED_OVERLAP,
+            REDUNDANT_WITH_PERMANENT_RULE
+        }
+    }
+
+    private JComboBox<String> buildMasterCombo(
+            Supplier<List<String>> supplier, boolean isDepartment, String currentValue) {
+        Set<String> options = new LinkedHashSet<>();
+        options.add(ANY_OPTION);
+        if (supplier != null) {
+            List<String> provided = supplier.get();
+            if (provided != null) {
+                for (String s : provided) {
+                    if (s != null && !s.isBlank()) {
+                        options.add(s.trim());
+                    }
+                }
+            }
+        } else {
+            for (Employee emp : employees.findAll()) {
+                String v = isDepartment ? emp.getDepartment() : emp.getPosition();
+                if (v != null && !v.isBlank()) {
+                    options.add(v.trim());
+                }
+            }
+        }
+        if (currentValue != null && !currentValue.isBlank()) {
+            options.add(currentValue.trim());
+        }
+        JComboBox<String> combo = new JComboBox<>(options.toArray(String[]::new));
+        combo.setSelectedItem(currentValue == null || currentValue.isBlank() ? ANY_OPTION : currentValue.trim());
+        return combo;
+    }
+
+    private static String parseComboOptional(JComboBox<String> combo) {
+        Object sel = combo.getSelectedItem();
+        if (sel == null) {
+            return null;
+        }
+        String text = sel.toString().trim();
+        return text.isEmpty() || ANY_OPTION.equals(text) ? null : text;
+    }
+
     private static String newId(String prefix) { return prefix + "-" + UUID.randomUUID(); }
+
     private static void selectArea(JComboBox<Area> box, String id) {
-        for (int i = 0; i < box.getItemCount(); i++) if (box.getItemAt(i).getAreaId().equals(id)) box.setSelectedIndex(i);
+        for (int i = 0; i < box.getItemCount(); i++) {
+            if (box.getItemAt(i).getAreaId().equals(id)) box.setSelectedIndex(i);
+        }
     }
+
     private static void addField(JPanel p, String text, java.awt.Component field) {
-        p.add(new JLabel(text)); p.add(field);
+        p.add(new JLabel(text));
+        p.add(field);
     }
+
     private void changed() { refreshData(); afterChange.run(); }
     private void message(String text) { JOptionPane.showMessageDialog(this, text); }
     private void showError(Exception e) {
+        UiTheme.setBanner(statusBanner, false, e.getMessage());
         JOptionPane.showMessageDialog(this, "Không lưu được: " + e.getMessage(), "Lỗi", JOptionPane.ERROR_MESSAGE);
     }
+
     public void refreshData() {
         visibleRules = policies.listRules();
         visibleGrants = policies.listGrants();
         ruleModel.setRowCount(0);
-        for (AccessRule r : visibleRules) ruleModel.addRow(new Object[] {
-                r.getRuleId(), r.getAreaId(), r.getDepartment(), r.getPosition(), r.getMatchMode(), r.isEnabled()});
+        for (AccessRule r : visibleRules) {
+            ruleModel.addRow(new Object[] {
+                    r.getRuleId(), r.getAreaId(),
+                    r.getDepartment() == null ? "-" : r.getDepartment(),
+                    r.getPosition() == null ? "-" : r.getPosition(),
+                    r.getMatchMode(), r.isEnabled() ? "Đang bật" : "Đang tắt" });
+        }
         grantModel.setRowCount(0);
-        for (TemporaryGrant g : visibleGrants) grantModel.addRow(new Object[] {
-                g.getGrantId(), g.getEmployeeId(), g.getAreaId(),
-                g.getEffect() == TemporaryGrant.Effect.DENY ? "Cấm tạm (DENY)" : "Cấp tạm (ALLOW)",
-                g.getStartTime(), g.getEndTime(), g.isRevoked(), g.getReason()});
+        for (TemporaryGrant g : visibleGrants) {
+            grantModel.addRow(new Object[] {
+                    g.getGrantId(), g.getEmployeeId(), g.getAreaId(),
+                    g.getEffect() == TemporaryGrant.Effect.DENY ? "Cấm tạm (DENY)" : "Cấp tạm (ALLOW)",
+                    g.getStartTime().format(UiTheme.DATE_TIME_FMT),
+                    g.getEndTime().format(UiTheme.DATE_TIME_FMT),
+                    g.isRevoked() ? "Đã thu hồi" : "Hiệu lực",
+                    g.getReason() });
+        }
     }
 }
