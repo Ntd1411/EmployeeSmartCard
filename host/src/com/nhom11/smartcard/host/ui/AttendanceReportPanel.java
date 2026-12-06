@@ -198,14 +198,17 @@ public final class AttendanceReportPanel extends JPanel {
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
         JTable historyTable = new JTable(historyModel);
         UiTheme.styleTable(historyTable);
+        UiTheme.applyColumnWidths(historyTable, 84, 62, 130, 88, 96, 76, 86, 132, 76, 150);
         reportTabs.addTab("Lịch sử chấm công", new JScrollPane(historyTable));
 
         JTable shiftTable = new JTable(shiftModel);
         UiTheme.styleTable(shiftTable);
+        UiTheme.applyColumnWidths(shiftTable, 78, 62, 136, 88, 90, 74, 74, 64, 64, 92);
         reportTabs.addTab("Chi tiết ca & giờ làm", new JScrollPane(shiftTable));
 
         JTable statsTable = new JTable(statsModel);
         UiTheme.styleTable(statsTable);
+        UiTheme.applyColumnWidths(statsTable, 64, 140, 96, 70, 68, 68, 58, 62, 72, 72, 82);
         reportTabs.addTab("Tổng hợp giờ làm", new JScrollPane(statsTable));
 
         card.add(reportTabs, BorderLayout.CENTER);

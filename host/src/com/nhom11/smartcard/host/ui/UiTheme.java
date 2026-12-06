@@ -1,5 +1,7 @@
 package com.nhom11.smartcard.host.ui;
 
+import com.formdev.flatlaf.FlatDarkLaf;
+import com.formdev.flatlaf.FlatLightLaf;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -33,10 +35,12 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JViewport;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
+import javax.swing.WindowConstants;
 import javax.swing.plaf.basic.BasicLabelUI;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
@@ -50,16 +54,60 @@ final class UiTheme {
     static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    static final Color COLOR_ALLOW_BG = new Color(220, 245, 228);
-    static final Color COLOR_ALLOW_FG = new Color(20, 110, 45);
-    static final Color COLOR_DENY_BG = new Color(252, 225, 225);
-    static final Color COLOR_DENY_FG = new Color(165, 28, 28);
-    static final Color COLOR_NEUTRAL_BG = new Color(240, 244, 248);
-    static final Color COLOR_NEUTRAL_FG = new Color(45, 55, 72);
-    static final Color COLOR_WARN_BG = new Color(254, 243, 199);
-    static final Color COLOR_WARN_FG = new Color(146, 64, 14);
-    static final Color COLOR_INFO_BG = new Color(219, 234, 254);
-    static final Color COLOR_INFO_FG = new Color(29, 78, 216);
+    private static final Color LIGHT_ALLOW_BG = new Color(220, 245, 228);
+    private static final Color LIGHT_ALLOW_FG = new Color(20, 110, 45);
+    private static final Color LIGHT_DENY_BG = new Color(252, 225, 225);
+    private static final Color LIGHT_DENY_FG = new Color(165, 28, 28);
+    private static final Color LIGHT_NEUTRAL_BG = new Color(240, 244, 248);
+    private static final Color LIGHT_NEUTRAL_FG = new Color(45, 55, 72);
+    private static final Color LIGHT_WARN_BG = new Color(254, 243, 199);
+    private static final Color LIGHT_WARN_FG = new Color(146, 64, 14);
+    private static final Color LIGHT_INFO_BG = new Color(219, 234, 254);
+    private static final Color LIGHT_INFO_FG = new Color(29, 78, 216);
+
+    private static final Color DARK_ALLOW_BG = new Color(20, 83, 45);
+    private static final Color DARK_ALLOW_FG = new Color(134, 239, 172);
+    private static final Color DARK_DENY_BG = new Color(127, 29, 29);
+    private static final Color DARK_DENY_FG = new Color(252, 165, 165);
+    private static final Color DARK_NEUTRAL_BG = new Color(38, 51, 72);
+    private static final Color DARK_NEUTRAL_FG = new Color(226, 232, 240);
+    private static final Color DARK_WARN_BG = new Color(120, 53, 15);
+    private static final Color DARK_WARN_FG = new Color(253, 224, 71);
+    private static final Color DARK_INFO_BG = new Color(30, 58, 138);
+    private static final Color DARK_INFO_FG = new Color(147, 197, 253);
+
+    private static final Color LIGHT_APP_BG = new Color(241, 245, 249);
+    private static final Color LIGHT_CARD_BG = Color.WHITE;
+    private static final Color LIGHT_CARD_BORDER = new Color(226, 232, 240);
+    private static final Color LIGHT_TEXT_PRIMARY = new Color(15, 23, 42);
+    private static final Color LIGHT_TEXT_SECONDARY = new Color(100, 116, 139);
+    private static final Color LIGHT_ZEBRA_ROW = new Color(248, 250, 252);
+    private static final Color LIGHT_TABLE_SELECT_BG = new Color(239, 246, 255);
+    private static final Color LIGHT_TABLE_HEADER_BG = new Color(248, 250, 252);
+    private static final Color LIGHT_TABLE_HEADER_FG = new Color(51, 65, 85);
+
+    private static final Color DARK_APP_BG = new Color(15, 23, 42);
+    private static final Color DARK_CARD_BG = new Color(30, 41, 59);
+    private static final Color DARK_CARD_BORDER = new Color(51, 65, 85);
+    private static final Color DARK_TEXT_PRIMARY = new Color(241, 245, 249);
+    private static final Color DARK_TEXT_SECONDARY = new Color(148, 163, 184);
+    private static final Color DARK_ZEBRA_ROW = new Color(38, 51, 72);
+    private static final Color DARK_TABLE_SELECT_BG = new Color(30, 58, 138);
+    private static final Color DARK_TABLE_HEADER_BG = new Color(23, 33, 50);
+    private static final Color DARK_TABLE_HEADER_FG = new Color(203, 213, 225);
+
+    private static boolean darkMode = false;
+
+    static Color COLOR_ALLOW_BG = LIGHT_ALLOW_BG;
+    static Color COLOR_ALLOW_FG = LIGHT_ALLOW_FG;
+    static Color COLOR_DENY_BG = LIGHT_DENY_BG;
+    static Color COLOR_DENY_FG = LIGHT_DENY_FG;
+    static Color COLOR_NEUTRAL_BG = LIGHT_NEUTRAL_BG;
+    static Color COLOR_NEUTRAL_FG = LIGHT_NEUTRAL_FG;
+    static Color COLOR_WARN_BG = LIGHT_WARN_BG;
+    static Color COLOR_WARN_FG = LIGHT_WARN_FG;
+    static Color COLOR_INFO_BG = LIGHT_INFO_BG;
+    static Color COLOR_INFO_FG = LIGHT_INFO_FG;
 
     static final Color SIDEBAR_BG = new Color(15, 23, 42);
     static final Color SIDEBAR_HOVER = new Color(30, 41, 59);
@@ -67,23 +115,153 @@ final class UiTheme {
     static final Color SIDEBAR_ACCENT = new Color(59, 130, 246);
     static final Color SIDEBAR_TEXT = new Color(203, 213, 225);
 
-    static final Color APP_BG = new Color(241, 245, 249);
-    static final Color CARD_BG = Color.WHITE;
-    static final Color CARD_BORDER = new Color(226, 232, 240);
-    static final Color TEXT_PRIMARY = new Color(15, 23, 42);
-    static final Color TEXT_SECONDARY = new Color(100, 116, 139);
+    static Color APP_BG = LIGHT_APP_BG;
+    static Color CARD_BG = LIGHT_CARD_BG;
+    static Color CARD_BORDER = LIGHT_CARD_BORDER;
+    static Color TEXT_PRIMARY = LIGHT_TEXT_PRIMARY;
+    static Color TEXT_SECONDARY = LIGHT_TEXT_SECONDARY;
 
     static final Color PRIMARY = new Color(37, 99, 235);
     static final Color SUCCESS = new Color(22, 163, 74);
     static final Color WARNING = new Color(217, 119, 6);
     static final Color DANGER = new Color(220, 38, 38);
 
-    private static final Color ZEBRA_ROW = new Color(248, 250, 252);
-    private static final Color TABLE_SELECT_BG = new Color(239, 246, 255);
-    private static final Color TABLE_HEADER_BG = new Color(248, 250, 252);
-    private static final Color TABLE_HEADER_FG = new Color(51, 65, 85);
+    static Color ZEBRA_ROW = LIGHT_ZEBRA_ROW;
+    private static Color TABLE_SELECT_BG = LIGHT_TABLE_SELECT_BG;
+    private static Color TABLE_HEADER_BG = LIGHT_TABLE_HEADER_BG;
+    private static Color TABLE_HEADER_FG = LIGHT_TABLE_HEADER_FG;
 
     private UiTheme() {
+    }
+
+    static boolean isDarkMode() {
+        return darkMode;
+    }
+
+    static void applyDarkMode(boolean dark, java.awt.Window window) {
+        Color oldAppBg = APP_BG;
+        Color oldCardBg = CARD_BG;
+        Color oldTextPrimary = TEXT_PRIMARY;
+        Color oldTextSecondary = TEXT_SECONDARY;
+        Color oldZebra = ZEBRA_ROW;
+
+        darkMode = dark;
+        if (dark) {
+            COLOR_ALLOW_BG = DARK_ALLOW_BG;
+            COLOR_ALLOW_FG = DARK_ALLOW_FG;
+            COLOR_DENY_BG = DARK_DENY_BG;
+            COLOR_DENY_FG = DARK_DENY_FG;
+            COLOR_NEUTRAL_BG = DARK_NEUTRAL_BG;
+            COLOR_NEUTRAL_FG = DARK_NEUTRAL_FG;
+            COLOR_WARN_BG = DARK_WARN_BG;
+            COLOR_WARN_FG = DARK_WARN_FG;
+            COLOR_INFO_BG = DARK_INFO_BG;
+            COLOR_INFO_FG = DARK_INFO_FG;
+
+            APP_BG = DARK_APP_BG;
+            CARD_BG = DARK_CARD_BG;
+            CARD_BORDER = DARK_CARD_BORDER;
+            TEXT_PRIMARY = DARK_TEXT_PRIMARY;
+            TEXT_SECONDARY = DARK_TEXT_SECONDARY;
+            ZEBRA_ROW = DARK_ZEBRA_ROW;
+            TABLE_SELECT_BG = DARK_TABLE_SELECT_BG;
+            TABLE_HEADER_BG = DARK_TABLE_HEADER_BG;
+            TABLE_HEADER_FG = DARK_TABLE_HEADER_FG;
+        } else {
+            COLOR_ALLOW_BG = LIGHT_ALLOW_BG;
+            COLOR_ALLOW_FG = LIGHT_ALLOW_FG;
+            COLOR_DENY_BG = LIGHT_DENY_BG;
+            COLOR_DENY_FG = LIGHT_DENY_FG;
+            COLOR_NEUTRAL_BG = LIGHT_NEUTRAL_BG;
+            COLOR_NEUTRAL_FG = LIGHT_NEUTRAL_FG;
+            COLOR_WARN_BG = LIGHT_WARN_BG;
+            COLOR_WARN_FG = LIGHT_WARN_FG;
+            COLOR_INFO_BG = LIGHT_INFO_BG;
+            COLOR_INFO_FG = LIGHT_INFO_FG;
+
+            APP_BG = LIGHT_APP_BG;
+            CARD_BG = LIGHT_CARD_BG;
+            CARD_BORDER = LIGHT_CARD_BORDER;
+            TEXT_PRIMARY = LIGHT_TEXT_PRIMARY;
+            TEXT_SECONDARY = LIGHT_TEXT_SECONDARY;
+            ZEBRA_ROW = LIGHT_ZEBRA_ROW;
+            TABLE_SELECT_BG = LIGHT_TABLE_SELECT_BG;
+            TABLE_HEADER_BG = LIGHT_TABLE_HEADER_BG;
+            TABLE_HEADER_FG = LIGHT_TABLE_HEADER_FG;
+        }
+
+        try {
+            if (dark) {
+                FlatDarkLaf.setup();
+            } else {
+                FlatLightLaf.setup();
+            }
+        } catch (Throwable ignored) {
+        }
+        installModernDefaults();
+        if (window != null) {
+            SwingUtilities.updateComponentTreeUI(window);
+            refreshComponentTreeForTheme(window, oldAppBg, oldCardBg, oldTextPrimary, oldTextSecondary, oldZebra);
+            window.invalidate();
+            window.validate();
+            window.repaint();
+        }
+    }
+
+    private static void refreshComponentTreeForTheme(
+            Component comp,
+            Color oldAppBg,
+            Color oldCardBg,
+            Color oldTextPrimary,
+            Color oldTextSecondary,
+            Color oldZebra) {
+        if (comp == null) {
+            return;
+        }
+        Color bg = comp.getBackground();
+        if (bg != null) {
+            if (bg.equals(oldAppBg)) {
+                comp.setBackground(APP_BG);
+            } else if (bg.equals(oldCardBg) && !(comp instanceof JButton)) {
+                comp.setBackground(CARD_BG);
+            } else if (bg.equals(oldZebra)) {
+                comp.setBackground(ZEBRA_ROW);
+            }
+        }
+        Color fg = comp.getForeground();
+        if (fg != null) {
+            if (fg.equals(oldTextPrimary)) {
+                comp.setForeground(TEXT_PRIMARY);
+            } else if (fg.equals(oldTextSecondary)) {
+                comp.setForeground(TEXT_SECONDARY);
+            }
+        }
+        if (comp instanceof JButton btn) {
+            Object variant = btn.getClientProperty("uiButtonVariant");
+            if ("secondary".equals(variant)) {
+                styleSecondaryButton(btn);
+            } else if ("flip".equals(variant)) {
+                applyFlipButtonStyle(btn);
+            }
+        } else if (comp instanceof JLabel lbl) {
+            Object semantic = lbl.getClientProperty("bannerSemantic");
+            if ("allow".equals(semantic)) {
+                setBanner(lbl, true, lbl.getText());
+            } else if ("deny".equals(semantic)) {
+                setBanner(lbl, false, lbl.getText());
+            } else if ("neutral".equals(semantic)) {
+                setNeutralBanner(lbl, lbl.getText());
+            }
+        } else if (comp instanceof JTable table) {
+            styleTable(table);
+        } else if (comp instanceof JViewport vp) {
+            vp.setBackground(CARD_BG);
+        }
+        if (comp instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                refreshComponentTreeForTheme(child, oldAppBg, oldCardBg, oldTextPrimary, oldTextSecondary, oldZebra);
+            }
+        }
     }
 
     static void installModernDefaults() {
@@ -98,8 +276,10 @@ final class UiTheme {
         UIManager.put("TabbedPane.selectedBackground", CARD_BG);
         UIManager.put("TabbedPane.selectedForeground", PRIMARY);
         UIManager.put("TabbedPane.underlineColor", PRIMARY);
-        UIManager.put("TabbedPane.focusColor", new Color(239, 246, 255));
+        UIManager.put("TabbedPane.focusColor", darkMode ? new Color(30, 58, 138) : new Color(239, 246, 255));
         UIManager.put("SplitPane.dividerSize", 6);
+        UIManager.put("Table.background", CARD_BG);
+        UIManager.put("Table.foreground", TEXT_PRIMARY);
         UIManager.put("Table.showHorizontalLines", true);
         UIManager.put("Table.showVerticalLines", false);
         UIManager.put("Table.intercellSpacing", new Dimension(0, 1));
@@ -185,9 +365,27 @@ final class UiTheme {
     }
 
     static void styleSecondaryButton(JButton btn) {
-        applyButtonStyle(btn,
-                "background: #FFFFFF; foreground: #0F172A; borderColor: #CBD5E1; hoverBackground: #F1F5F9; pressedBackground: #E2E8F0; margin: 6,12,6,12",
-                CARD_BG, TEXT_PRIMARY);
+        btn.putClientProperty("uiButtonVariant", "secondary");
+        if (darkMode) {
+            applyButtonStyle(btn,
+                    "background: #1E293B; foreground: #F1F5F9; borderColor: #475569; hoverBackground: #334155; pressedBackground: #475569; margin: 6,12,6,12",
+                    CARD_BG, TEXT_PRIMARY);
+        } else {
+            applyButtonStyle(btn,
+                    "background: #FFFFFF; foreground: #0F172A; borderColor: #CBD5E1; hoverBackground: #F1F5F9; pressedBackground: #E2E8F0; margin: 6,12,6,12",
+                    CARD_BG, TEXT_PRIMARY);
+        }
+    }
+
+    private static void applyFlipButtonStyle(JButton flipBtn) {
+        flipBtn.putClientProperty("uiButtonVariant", "flip");
+        if (darkMode) {
+            flipBtn.putClientProperty("FlatLaf.style",
+                    "background: #1E293B; foreground: #93C5FD; borderColor: #3B82F6; hoverBackground: #1E3A8A; margin: 5,12,5,12; font: bold -1");
+        } else {
+            flipBtn.putClientProperty("FlatLaf.style",
+                    "background: #FFFFFF; foreground: #2563EB; borderColor: #BFDBFE; hoverBackground: #EFF6FF; margin: 5,12,5,12; font: bold -1");
+        }
     }
 
     private static void applyButtonStyle(JButton btn, String flatStyle, Color bg, Color fg) {
@@ -249,8 +447,7 @@ final class UiTheme {
         JButton flipBtn = new JButton("Xem mặt sau", createFlipIcon(PRIMARY));
         styleSecondaryButton(flipBtn);
         flipBtn.setIconTextGap(6);
-        flipBtn.putClientProperty("FlatLaf.style",
-                "background: #FFFFFF; foreground: #2563EB; borderColor: #BFDBFE; hoverBackground: #EFF6FF; margin: 5,12,5,12; font: bold -1");
+        applyFlipButtonStyle(flipBtn);
         flipBtn.addActionListener(e -> cardVisual.toggleSide());
         cardVisual.setOnFlipChanged(() -> flipBtn.setText(
                 cardVisual.isShowingBack() ? "Xem mặt trước" : "Xem mặt sau"));
@@ -393,12 +590,17 @@ final class UiTheme {
     static void styleTable(JTable table) {
         table.setRowHeight(34);
         table.setFillsViewportHeight(true);
+        table.setBackground(CARD_BG);
+        table.setForeground(TEXT_PRIMARY);
         table.setShowHorizontalLines(true);
         table.setShowVerticalLines(false);
         table.setGridColor(CARD_BORDER);
         table.setSelectionBackground(TABLE_SELECT_BG);
         table.setSelectionForeground(TEXT_PRIMARY);
         table.setIntercellSpacing(new Dimension(0, 1));
+        if (table.getParent() instanceof JViewport vp) {
+            vp.setBackground(CARD_BG);
+        }
 
         JTableHeader header = table.getTableHeader();
         header.setPreferredSize(new Dimension(header.getPreferredSize().width, 36));
@@ -486,6 +688,19 @@ final class UiTheme {
         table.setDefaultRenderer(Object.class, badgeAndZebraRenderer);
     }
 
+    /** Assigns preferred pixel widths per column index so text-heavy columns never truncate needlessly. */
+    static void applyColumnWidths(JTable table, int... widths) {
+        if (table == null || widths == null) {
+            return;
+        }
+        int count = Math.min(widths.length, table.getColumnModel().getColumnCount());
+        for (int i = 0; i < count; i++) {
+            if (widths[i] > 0) {
+                table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+            }
+        }
+    }
+
     private enum BadgeTone {
         NONE, ALLOW, DENY, WARN, INFO
     }
@@ -539,14 +754,16 @@ final class UiTheme {
         banner.setOpaque(false);
         banner.setText(text);
         if (ok) {
+            banner.putClientProperty("bannerSemantic", "allow");
             banner.putClientProperty("bannerBg", COLOR_ALLOW_BG);
-            banner.putClientProperty("bannerBorder", new Color(134, 239, 172));
+            banner.putClientProperty("bannerBorder", darkMode ? new Color(34, 197, 94) : new Color(134, 239, 172));
             banner.putClientProperty("bannerAccent", SUCCESS);
             banner.setForeground(COLOR_ALLOW_FG);
             banner.setIcon(new BannerStatusIcon(BannerStatusIcon.Kind.OK, SUCCESS));
         } else {
+            banner.putClientProperty("bannerSemantic", "deny");
             banner.putClientProperty("bannerBg", COLOR_DENY_BG);
-            banner.putClientProperty("bannerBorder", new Color(252, 165, 165));
+            banner.putClientProperty("bannerBorder", darkMode ? new Color(239, 68, 68) : new Color(252, 165, 165));
             banner.putClientProperty("bannerAccent", DANGER);
             banner.setForeground(COLOR_DENY_FG);
             banner.setIcon(new BannerStatusIcon(BannerStatusIcon.Kind.FAIL, DANGER));
@@ -562,6 +779,7 @@ final class UiTheme {
         }
         banner.setOpaque(false);
         banner.setText(text);
+        banner.putClientProperty("bannerSemantic", "neutral");
         banner.putClientProperty("bannerBg", COLOR_NEUTRAL_BG);
         banner.putClientProperty("bannerBorder", CARD_BORDER);
         banner.putClientProperty("bannerAccent", PRIMARY);

@@ -52,6 +52,8 @@ import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.HierarchyEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
@@ -60,8 +62,10 @@ import java.awt.geom.Arc2D;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import javax.swing.BorderFactory;
@@ -70,12 +74,14 @@ import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
@@ -244,8 +250,15 @@ public class MainApp {
         AccessControlService accessControlService = new AccessControlService(
                 employeeProvider, cardProvider, policyProvider, accessLogRepo, switchableGateway);
 
-        JCheckBox securityCheck = new JCheckBox("Bật kiểm tra PIN & AES/RSA mô phỏng", true);
+        JCheckBox securityCheck = new JCheckBox("Bật kiểm tra bảo mật thẻ (PIN + AES + RSA)", true);
         securityCheck.setOpaque(false);
+
+        ApduMonitorPanel apduMonitorPanel = new ApduMonitorPanel(apduGateway::clearApduHistory);
+        apduGateway.addApduListener(entry -> SwingUtilities.invokeLater(() -> apduMonitorPanel.appendEntry(entry)));
+
+        JLabel chipStatusSummaryLabel = new JLabel("Chế độ Thẻ ảo nội bộ — chưa kết nối chip JCSL.");
+        chipStatusSummaryLabel.setFont(chipStatusSummaryLabel.getFont().deriveFont(12f));
+        chipStatusSummaryLabel.setForeground(UiTheme.TEXT_SECONDARY);
 
         HeaderStatusPill deviceStatusPill = new HeaderStatusPill();
         deviceStatusPill.setToolTipText("Nhấn để mở cấu hình kết nối Java Card Simulator (jcsl)");
@@ -282,6 +295,7 @@ public class MainApp {
         CardLayout rootLayout = new CardLayout();
         JPanel rootContainer = new JPanel(rootLayout);
         frame.setContentPane(rootContainer);
+        ToastManager.install(frame);
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
@@ -293,6 +307,7 @@ public class MainApp {
         final EmployeeManagementPanel[] employeePanelRef = new EmployeeManagementPanel[1];
         final CardManagementPanel[] cardPanelRef = new CardManagementPanel[1];
         final SecuritySimulationPanel[] securityPanelRef = new SecuritySimulationPanel[1];
+        final UserCardPortalPanel[] userCardPortalRef = new UserCardPortalPanel[1];
         final AccountPanel[] accountPanelRef = new AccountPanel[1];
         final DashboardPanel[] dashboardPanelRef = new DashboardPanel[1];
 
@@ -325,6 +340,46 @@ public class MainApp {
                     if (accountPanelRef[0] != null) {
                         accountPanelRef[0].refresh();
                     }
+                },
+                empId -> {
+                    cardIssuanceService.findPreferredCardForEmployee(empId)
+                            .filter(c -> c.getStatus() == com.nhom11.smartcard.host.model.CardStatus.ACTIVE)
+                            .ifPresent(card -> {
+                                int choice = JOptionPane.showConfirmDialog(
+                                        frame,
+                                        "Hồ sơ nhân viên " + empId + " đã thay đổi.\n"
+                                                + "Bạn có muốn mã hóa AES và đồng bộ ngay lên thẻ " + card.getCardId() + " không?",
+                                        "Đồng bộ hồ sơ lên thẻ",
+                                        JOptionPane.YES_NO_OPTION,
+                                        JOptionPane.QUESTION_MESSAGE);
+                                if (choice == JOptionPane.YES_OPTION) {
+                                    JPasswordField syncPinField = new JPasswordField(12);
+                                    JPanel p = new JPanel(new GridLayout(0, 1, 4, 4));
+                                    p.add(new JLabel("Nhập mã PIN thẻ " + card.getCardId() + " để mã hóa lại hồ sơ:"));
+                                    p.add(syncPinField);
+                                    int ok = JOptionPane.showConfirmDialog(
+                                            frame, p, "Xác thực PIN đồng bộ thẻ",
+                                            JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+                                    if (ok == JOptionPane.OK_OPTION) {
+                                        char[] syncPin = syncPinField.getPassword();
+                                        try {
+                                            CardCryptoService.CryptoVerificationResult syncRes =
+                                                    cardCryptoService.syncCardProfileWithEmployee(card.getCardId(), syncPin);
+                                            updateSimulatorTrace.run();
+                                            if (refreshAllTabsRef[0] != null) {
+                                                refreshAllTabsRef[0].run();
+                                            }
+                                            JOptionPane.showMessageDialog(
+                                                    frame,
+                                                    syncRes.getMessage(),
+                                                    syncRes.isSuccess() ? "Đồng bộ thẻ thành công" : "Đồng bộ thẻ thất bại",
+                                                    syncRes.isSuccess() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
+                                        } finally {
+                                            Arrays.fill(syncPin, '\0');
+                                        }
+                                    }
+                                }
+                            });
                 });
 
         AccessSimulationPanel accessPanel = new AccessSimulationPanel(
@@ -376,6 +431,24 @@ public class MainApp {
                     }
                 });
 
+        userCardPortalRef[0] = new UserCardPortalPanel(
+                employeeProvider,
+                cardProvider,
+                cardIssuanceService,
+                cardPinService,
+                cardCryptoService,
+                cardPhotoService,
+                updateSimulatorTrace,
+                () -> {
+                    updateSimulatorTrace.run();
+                    if (refreshAllTabsRef[0] != null) {
+                        refreshAllTabsRef[0].run();
+                    }
+                    if (accountPanelRef[0] != null) {
+                        accountPanelRef[0].refresh();
+                    }
+                });
+
         final AccessPolicyPanel[] policyPanels = new AccessPolicyPanel[2];
         Runnable afterPolicyChange = () -> {
             accessPanel.refreshData();
@@ -399,6 +472,7 @@ public class MainApp {
             employeePanelRef[0].refreshData();
             cardPanelRef[0].refreshData();
             securityPanelRef[0].refreshData();
+            if (userCardPortalRef[0] != null) userCardPortalRef[0].refreshData();
             rulesPolicyPanel.refreshData();
             grantsPolicyPanel.refreshData();
         };
@@ -421,14 +495,17 @@ public class MainApp {
         contentHost.setBackground(UiTheme.APP_BG);
 
         Map<String, SidebarNavButton> navButtons = new LinkedHashMap<>();
+        Map<String, Component> navStruts = new LinkedHashMap<>();
         final String[] activeNavKey = { NAV_DASHBOARD };
 
         Runnable[] navigateHolder = new Runnable[1];
-        java.util.function.Consumer<String> selectNav = key -> {
+        java.util.function.Consumer<String> selectNav = rawKey -> {
+            boolean admin = accountService.isAdmin();
+            String key = (!admin && NAV_SECURITY_DEVICE.equals(rawKey)) ? NAV_PEOPLE_CARDS : rawKey;
             activeNavKey[0] = key;
             contentHost.showCard(key);
             updateNavButtonStyles(navButtons, key);
-            updatePageHeader(key, pageTitleLabel, pageSubtitleLabel);
+            updatePageHeader(key, admin, pageTitleLabel, pageSubtitleLabel);
             headerIconBadge.setNavKey(key);
             if (NAV_DASHBOARD.equals(key) && dashboardPanelRef[0] != null) {
                 dashboardPanelRef[0].refreshData();
@@ -442,8 +519,12 @@ public class MainApp {
                 rulesPolicyPanel.refreshData();
                 grantsPolicyPanel.refreshData();
             } else if (NAV_PEOPLE_CARDS.equals(key)) {
-                employeePanelRef[0].refreshData();
-                cardPanelRef[0].refreshData();
+                if (admin) {
+                    employeePanelRef[0].refreshData();
+                    cardPanelRef[0].refreshData();
+                } else if (userCardPortalRef[0] != null) {
+                    userCardPortalRef[0].refreshData();
+                }
             } else if (NAV_SECURITY_DEVICE.equals(key)) {
                 securityPanelRef[0].refreshData();
             } else if (NAV_ACCOUNT.equals(key) && accountPanelRef[0] != null) {
@@ -462,7 +543,9 @@ public class MainApp {
             } else if (NAV_ACCESS.equals(key)) {
                 selected = accessPanel.getSelectedCardId();
             } else if (NAV_PEOPLE_CARDS.equals(key)) {
-                selected = cardPanelRef[0].getSelectedCardId();
+                selected = accountService.isAdmin()
+                        ? cardPanelRef[0].getSelectedCardId()
+                        : (userCardPortalRef[0] != null ? userCardPortalRef[0].getSelectedCardId() : null);
             }
             return selected != null ? selected : "CARD-001";
         };
@@ -477,6 +560,7 @@ public class MainApp {
         JButton verifyPinBtn = new JButton("Verify PIN");
         JButton readChipBtn = new JButton("Đọc trạng thái jcsl");
         JButton disconnectBtn = new JButton("Ngắt kết nối");
+        ChipEepromMapPanel chipEepromMapPanel = new ChipEepromMapPanel();
         UiTheme.stylePrimaryButton(deployBtn);
         UiTheme.styleSuccessButton(connectBtn);
         UiTheme.styleSecondaryButton(verifyPinBtn);
@@ -485,6 +569,30 @@ public class MainApp {
         verifyPinBtn.setEnabled(false);
         readChipBtn.setEnabled(false);
         disconnectBtn.setEnabled(false);
+
+        Runnable refreshEepromMap = () -> {
+            if (!apduGateway.isConnected()) {
+                chipEepromMapPanel.clearUsage();
+                return;
+            }
+            String targetCardId = resolveFocusedCardId.get();
+            try {
+                ApduSimulatorCardGateway.CardChipStatus chipStatus = apduGateway.readCardStatus(targetCardId);
+                int profileBytes = chipStatus.isChipProfileReady()
+                        ? apduGateway.readChipRawCiphertextProfile(targetCardId).map(b -> b.length).orElse(49)
+                        : 0;
+                int photoBytes = cardPhotoService.loadHostPhoto(targetCardId).map(b -> b.length).orElse(0);
+                chipEepromMapPanel.updateUsage(
+                        true,
+                        profileBytes,
+                        photoBytes,
+                        chipStatus.getPunchCounter(),
+                        chipStatus.isRsaInitialized(),
+                        "Thẻ " + targetCardId + " (" + apduGateway.getActiveAidHex() + ")");
+            } catch (Exception ignored) {
+                chipEepromMapPanel.clearUsage();
+            }
+        };
 
         Runnable setConnectedPill = () -> {
             String modeSuffix = apduGateway.isMultiCardMode() ? "Nhiều thẻ" : "1 thẻ";
@@ -535,6 +643,12 @@ public class MainApp {
                         if (pinChars != null && pinChars.length > 0) {
                             for (VirtualCard vc : cardProvider.findAll()) {
                                 if (vc.getStatus() == com.nhom11.smartcard.host.model.CardStatus.ACTIVE) {
+                                    apduGateway.readRsaPublicKey(vc.getCardId()).ifPresent(pubKey ->
+                                            securityRepository.findProfile(vc.getCardId()).ifPresent(prof -> {
+                                                prof.setRsaPublicKeyB64(
+                                                        com.nhom11.smartcard.host.crypto.RsaCardAuthenticator.encodePublicKey(pubKey));
+                                                securityRepository.saveProfile(prof);
+                                            }));
                                     cardCryptoService.pushProfileToChipIfConnected(vc.getCardId(), pinChars);
                                 }
                             }
@@ -568,19 +682,13 @@ public class MainApp {
                         disconnectBtn.setEnabled(true);
                         setConnectedPill.run();
                         updateSimulatorTrace.run();
-                        StringBuilder deployedDetails = new StringBuilder();
-                        deployedDetails.append("Đã nạp và cài đặt thành công ").append(outcome.count)
-                                .append(" thẻ độc lập trên jcsl:\n");
-                        for (VirtualCard vc : cardProvider.findAll()) {
-                            deployedDetails.append("- ").append(vc.getCardId())
-                                    .append(" -> AID ").append(ApduSimulatorCardGateway.formatAidHex(
-                                            ApduSimulatorCardGateway.resolveAppletAid(vc.getCardId())))
-                                    .append(" (").append(vc.getStatus()).append(")\n");
-                        }
-                        JOptionPane.showMessageDialog(frame,
-                                deployedDetails.toString(),
-                                "Cài thẻ lên jcsl thành công",
-                                JOptionPane.INFORMATION_MESSAGE);
+                        refreshEepromMap.run();
+                        chipStatusSummaryLabel.setText("Đã cài " + outcome.count
+                                + " thẻ độc lập trên JCSL · RSA-1024 & AES-128 đã sẵn sàng trên chip.");
+                        chipStatusSummaryLabel.setForeground(UiTheme.COLOR_ALLOW_FG);
+                        ToastManager.show(frame, ToastManager.Type.SUCCESS,
+                                "Cài " + outcome.count + " thẻ lên JCSL thành công",
+                                "RSA-1024 & AES-128 đã sẵn sàng trên chip Simulator.");
                     } else {
                         switchableGateway.useDelegate(virtualGateway);
                         deployBtn.setEnabled(accountService.isAdmin());
@@ -592,8 +700,10 @@ public class MainApp {
                         disconnectBtn.setEnabled(false);
                         setVirtualPill.run();
                         updateSimulatorTrace.run();
-                        JOptionPane.showMessageDialog(frame, outcome.errorMessage,
-                                "Không cài được các thẻ lên jcsl", JOptionPane.ERROR_MESSAGE);
+                        chipEepromMapPanel.clearUsage();
+                        ToastManager.show(frame, ToastManager.Type.ERROR,
+                                "Không cài được các thẻ lên JCSL",
+                                outcome.errorMessage);
                     }
                 }
             }.execute();
@@ -658,13 +768,19 @@ public class MainApp {
                         disconnectBtn.setEnabled(true);
                         setConnectedPill.run();
                         updateSimulatorTrace.run();
+                        refreshEepromMap.run();
+                        chipStatusSummaryLabel.setText("Đã kết nối tới Simulator JCSL ("
+                                + hostField.getText().trim() + ":" + portField.getText().trim()
+                                + ") · Nhấn 'Đọc trạng thái jcsl' để xem thông số chip.");
+                        chipStatusSummaryLabel.setForeground(UiTheme.COLOR_ALLOW_FG);
                         if (outcome.pinResult != null && !outcome.pinResult.isSuccess()) {
-                            JOptionPane.showMessageDialog(frame,
-                                    "Đã kết nối tới jcsl nhưng xác thực PIN thất bại: "
-                                            + outcome.pinResult.getMessage()
-                                            + "\nBạn có thể sửa PIN và bấm 'Verify PIN'.",
-                                    "Cảnh báo PIN trên jcsl",
-                                    JOptionPane.WARNING_MESSAGE);
+                            ToastManager.show(frame, ToastManager.Type.WARNING,
+                                    "Kết nối thành công — Cảnh báo PIN trên JCSL",
+                                    outcome.pinResult.getMessage() + " (có thể thử lại ở Verify PIN)");
+                        } else {
+                            ToastManager.show(frame, ToastManager.Type.SUCCESS,
+                                    "Đã kết nối Simulator JCSL",
+                                    hostField.getText().trim() + ":" + portField.getText().trim());
                         }
                     } else {
                         switchableGateway.useDelegate(virtualGateway);
@@ -676,8 +792,10 @@ public class MainApp {
                         disconnectBtn.setEnabled(false);
                         setVirtualPill.run();
                         updateSimulatorTrace.run();
-                        JOptionPane.showMessageDialog(frame, outcome.errorMessage,
-                                "Không kết nối được jcsl", JOptionPane.ERROR_MESSAGE);
+                        chipEepromMapPanel.clearUsage();
+                        ToastManager.show(frame, ToastManager.Type.ERROR,
+                                "Không kết nối được Simulator JCSL",
+                                outcome.errorMessage);
                     }
                 }
             }.execute();
@@ -690,10 +808,14 @@ public class MainApp {
                 CardPinService.PinActionResult res = cardPinService.verifyPin(targetCardId, pinChars);
                 refreshAllTabs.run();
                 updateSimulatorTrace.run();
-                JOptionPane.showMessageDialog(frame,
-                        "Thẻ: " + targetCardId + " (AID " + apduGateway.getActiveAidHex() + ")\n" + res.getMessage(),
-                        res.isSuccess() ? "Verify PIN thành công" : "Verify PIN thất bại",
-                        res.isSuccess() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
+                refreshEepromMap.run();
+                ToastManager.show(
+                        frame,
+                        res.isSuccess() ? ToastManager.Type.SUCCESS : ToastManager.Type.WARNING,
+                        res.isSuccess()
+                                ? "Verify PIN thành công (" + targetCardId + ")"
+                                : "Verify PIN thất bại (" + targetCardId + ")",
+                        res.getMessage());
             } finally {
                 Arrays.fill(pinChars, '\0');
             }
@@ -705,22 +827,39 @@ public class MainApp {
                 ApduSimulatorCardGateway.CardChipStatus status = apduGateway.readCardStatus(targetCardId);
                 ApduSimulatorCardGateway.LastCardAttendance last = apduGateway.readLastAttendance(targetCardId);
                 updateSimulatorTrace.run();
-                String msg = "Thẻ đang chọn: " + targetCardId + " (AID " + apduGateway.getActiveAidHex() + ")"
-                        + "\nChế độ nhiều thẻ: " + (apduGateway.isMultiCardMode() ? "Bật" : "Tắt (1 thẻ)")
-                        + "\nTrạng thái thẻ: " + status.getStatus()
-                        + "\nPIN đã xác thực: " + (status.isPinValidated() ? "Có" : "Chưa")
-                        + "\nTổng lượt quẹt trên chip: " + status.getPunchCounter()
-                        + "\nTrạng thái ca trên chip: " + (status.isShiftOpen() ? "Đang mở (CHECK_IN)" : "Đang đóng")
-                        + "\nBản ghi cuối trên chip: "
-                        + (last.getEventType().isPresent()
-                                ? last.getEventType().get() + " lúc " + last.getTimestamp().get()
-                                        + " (khu vực " + last.getAreaCode() + ")"
-                                : "Chưa có dữ liệu");
-                JOptionPane.showMessageDialog(frame, msg, "Trạng thái Simulator jcsl", JOptionPane.INFORMATION_MESSAGE);
+                String inlineSummary = "Thẻ " + targetCardId + " (" + apduGateway.getActiveAidHex() + "): "
+                        + status.getStatus()
+                        + " | PIN: " + (status.isPinValidated() ? "Đã xác thực" : "Chưa")
+                        + " (" + status.getPinTriesRemaining() + "/3)"
+                        + " | RSA chip: " + (status.isRsaInitialized() ? "Sẵn sàng" : "Chưa")
+                        + " | AES chip: " + (status.isChipProfileReady() ? "Đã mã hóa" : "Trống")
+                        + " | Lượt quẹt: " + status.getPunchCounter();
+                chipStatusSummaryLabel.setText(inlineSummary);
+                chipStatusSummaryLabel.setForeground(UiTheme.COLOR_INFO_FG);
+                int profileBytes = status.isChipProfileReady()
+                        ? apduGateway.readChipRawCiphertextProfile(targetCardId).map(b -> b.length).orElse(49)
+                        : 0;
+                int photoBytes = status.isPinValidated()
+                        ? apduGateway.readCardPhoto(targetCardId).map(b -> b.length).orElse(0)
+                        : cardPhotoService.loadHostPhoto(targetCardId).map(b -> b.length).orElse(0);
+                chipEepromMapPanel.updateUsage(
+                        true,
+                        profileBytes,
+                        photoBytes,
+                        status.getPunchCounter(),
+                        status.isRsaInitialized(),
+                        "Thẻ " + targetCardId + " · " + (status.isShiftOpen() ? "Ca đang mở" : "Ca đang đóng")
+                                + (last.getEventType().isPresent()
+                                        ? " · Gần nhất: " + last.getEventType().get()
+                                        : ""));
+                ToastManager.show(frame, ToastManager.Type.INFO,
+                        "Đã đọc trạng thái chip " + targetCardId,
+                        inlineSummary);
             } catch (Exception ex) {
                 updateSimulatorTrace.run();
-                JOptionPane.showMessageDialog(frame, ex.getMessage(), "Lỗi đọc trạng thái jcsl",
-                        JOptionPane.ERROR_MESSAGE);
+                ToastManager.show(frame, ToastManager.Type.ERROR,
+                        "Lỗi đọc trạng thái JCSL",
+                        ex.getMessage());
             }
         });
 
@@ -736,6 +875,12 @@ public class MainApp {
             disconnectBtn.setEnabled(false);
             setVirtualPill.run();
             updateSimulatorTrace.run();
+            chipEepromMapPanel.clearUsage();
+            chipStatusSummaryLabel.setText("Chế độ Thẻ ảo nội bộ — chưa kết nối chip JCSL.");
+            chipStatusSummaryLabel.setForeground(UiTheme.TEXT_SECONDARY);
+            ToastManager.show(frame, ToastManager.Type.INFO,
+                    "Đã ngắt kết nối JCSL",
+                    "Hệ thống chuyển về chế độ Thẻ ảo nội bộ.");
         });
 
         JButton resetSeedBtn = new JButton("Nạp lại dữ liệu mẫu");
@@ -777,7 +922,8 @@ public class MainApp {
         JPanel deviceSystemPanel = buildDeviceSystemPanel(
                 hostField, portField, pinField,
                 deployBtn, connectBtn, verifyPinBtn, readChipBtn, disconnectBtn,
-                securityCheck, resetSeedBtn, modeBadge, apduTraceLabel, db.getDbFile().toString());
+                securityCheck, resetSeedBtn, modeBadge, apduTraceLabel,
+                chipStatusSummaryLabel, chipEepromMapPanel, apduMonitorPanel, db.getDbFile().toString());
 
         deviceStatusPill.addMouseListener(new MouseAdapter() {
             @Override
@@ -801,10 +947,37 @@ public class MainApp {
         HeaderRolePill headerRoleBadge = new HeaderRolePill();
 
         SidebarUserCard sidebarUserCard = new SidebarUserCard();
-        JPanel sidebar = buildSidebar(navButtons, selectNav, sidebarUserCard);
+        JPanel sidebar = buildSidebar(navButtons, navStruts, selectNav, sidebarUserCard);
 
-        // Top header bar
-        HeaderBarPanel headerBar = new HeaderBarPanel(headerIconBadge, pageTitleLabel, pageSubtitleLabel, deviceStatusPill, headerRoleBadge);
+        // Top header bar with Quick Search (Ctrl+K) + Light/Dark Mode toggle
+        JButton quickSearchBtn = new JButton("Tìm nhanh  Ctrl+K");
+        UiTheme.styleSecondaryButton(quickSearchBtn);
+        quickSearchBtn.setFont(quickSearchBtn.getFont().deriveFont(Font.BOLD, 11.5f));
+        quickSearchBtn.setToolTipText("Mở bảng tìm kiếm nhanh nhân viên, thẻ và thao tác (Ctrl+K)");
+
+        JButton themeToggleBtn = new JButton("Chế độ Tối");
+        UiTheme.styleSecondaryButton(themeToggleBtn);
+        themeToggleBtn.setFont(themeToggleBtn.getFont().deriveFont(Font.BOLD, 11.5f));
+        themeToggleBtn.setToolTipText("Chuyển đổi giao diện Sáng / Tối");
+        themeToggleBtn.addActionListener(e -> {
+            boolean nextDark = !UiTheme.isDarkMode();
+            UiTheme.applyDarkMode(nextDark, frame);
+            themeToggleBtn.setText(nextDark ? "Chế độ Sáng" : "Chế độ Tối");
+            ToastManager.show(
+                    frame,
+                    ToastManager.Type.INFO,
+                    nextDark ? "Đã chuyển sang Giao diện Tối" : "Đã chuyển sang Giao diện Sáng",
+                    "Bảng màu và thành phần giao diện đã được đồng bộ.");
+        });
+
+        HeaderBarPanel headerBar = new HeaderBarPanel(
+                headerIconBadge,
+                pageTitleLabel,
+                pageSubtitleLabel,
+                quickSearchBtn,
+                themeToggleBtn,
+                deviceStatusPill,
+                headerRoleBadge);
 
         // Bottom status footer
         JPanel footerBar = new JPanel(new BorderLayout(12, 0));
@@ -876,6 +1049,12 @@ public class MainApp {
             employeePanelRef[0].setScope(admin);
             cardPanelRef[0].setScope(admin, currentEmpId);
             securityPanelRef[0].setScope(admin, currentEmpId);
+            if (userCardPortalRef[0] != null) {
+                userCardPortalRef[0].setEmployeeScope(currentEmpId);
+            }
+
+            // Configure role-tailored sidebar labels, visibility, and theme
+            applySidebarRoleLayout(navButtons, navStruts, admin);
 
             resetSeedBtn.setVisible(admin);
             resetSeedBtn.setEnabled(admin);
@@ -913,9 +1092,14 @@ public class MainApp {
             contentHost.removeAll();
             contentHost.add(dashboardPanelRef[0], NAV_DASHBOARD);
             contentHost.add(attendanceTabs, NAV_ATTENDANCE);
-            contentHost.add(accessTabs, NAV_ACCESS);
-            contentHost.add(peopleCardsTabs, NAV_PEOPLE_CARDS);
-            contentHost.add(securityDeviceTabs, NAV_SECURITY_DEVICE);
+            if (admin) {
+                contentHost.add(accessTabs, NAV_ACCESS);
+                contentHost.add(peopleCardsTabs, NAV_PEOPLE_CARDS);
+                contentHost.add(securityDeviceTabs, NAV_SECURITY_DEVICE);
+            } else {
+                contentHost.add(accessPanel, NAV_ACCESS);
+                contentHost.add(userCardPortalRef[0], NAV_PEOPLE_CARDS);
+            }
             contentHost.add(accountPanelRef[0], NAV_ACCOUNT);
 
             refreshAllTabs.run();
@@ -931,9 +1115,113 @@ public class MainApp {
             applySessionView.run();
         });
 
+        Runnable openCommandPalette = () -> {
+            if (accountService.currentUser() == null) {
+                return;
+            }
+            boolean admin = accountService.isAdmin();
+            String empScope = accountService.currentEmployeeId();
+            List<CommandPaletteDialog.PaletteItem> items = new ArrayList<>();
+
+            items.add(new CommandPaletteDialog.PaletteItem("Điều hướng",
+                    admin ? "Tổng quan hệ thống" : "Trang chủ cá nhân",
+                    "Chuyển tới màn hình chính và KPI", UiTheme.PRIMARY,
+                    () -> selectNav.accept(NAV_DASHBOARD)));
+            items.add(new CommandPaletteDialog.PaletteItem("Điều hướng",
+                    admin ? "Chấm công & Báo cáo" : "Chấm công của tôi",
+                    "Mở quẹt thẻ vào/ra và lịch sử công", UiTheme.PRIMARY,
+                    () -> selectNav.accept(NAV_ATTENDANCE)));
+            items.add(new CommandPaletteDialog.PaletteItem("Điều hướng",
+                    admin ? "Kiểm soát ra vào & Sơ đồ cửa" : "Ra vào khu vực",
+                    "Mở mô phỏng cửa từ và FloorPlanPanel", UiTheme.PRIMARY,
+                    () -> selectNav.accept(NAV_ACCESS)));
+            items.add(new CommandPaletteDialog.PaletteItem("Điều hướng",
+                    admin ? "Nhân sự & Thẻ thông minh" : "Thẻ & Bảo mật của tôi",
+                    "Quản lý hồ sơ nhân viên, thẻ và mã PIN", UiTheme.PRIMARY,
+                    () -> selectNav.accept(NAV_PEOPLE_CARDS)));
+            if (admin) {
+                items.add(new CommandPaletteDialog.PaletteItem("Điều hướng",
+                        "Bảo mật AES/RSA & Thiết bị JCSL",
+                        "Kiểm tra mật mã chip, EEPROM và APDU Monitor", UiTheme.PRIMARY,
+                        () -> selectNav.accept(NAV_SECURITY_DEVICE)));
+                items.add(new CommandPaletteDialog.PaletteItem("Tác vụ",
+                        "Mở Simulator JCSL & Bản đồ EEPROM",
+                        "Chuyển thẳng tới tab cấu hình chip JCSL", new Color(124, 58, 237),
+                        () -> {
+                            selectNav.accept(NAV_SECURITY_DEVICE);
+                            int idx = securityDeviceTabs.indexOfComponent(deviceSystemPanel);
+                            if (idx >= 0) {
+                                securityDeviceTabs.setSelectedIndex(idx);
+                            }
+                        }));
+            }
+            items.add(new CommandPaletteDialog.PaletteItem("Điều hướng",
+                    admin ? "Tài khoản" : "Tài khoản & Hồ sơ",
+                    "Xem hồ sơ đăng nhập và đổi mật khẩu", UiTheme.PRIMARY,
+                    () -> selectNav.accept(NAV_ACCOUNT)));
+
+            items.add(new CommandPaletteDialog.PaletteItem("Giao diện",
+                    UiTheme.isDarkMode() ? "Chuyển sang Chế độ Sáng (Light)" : "Chuyển sang Chế độ Tối (Dark)",
+                    "Đổi chủ đề FlatLaf toàn ứng dụng ngay lập tức", new Color(217, 119, 6),
+                    themeToggleBtn::doClick));
+            items.add(new CommandPaletteDialog.PaletteItem("Tác vụ",
+                    "Làm mới toàn bộ dữ liệu",
+                    "Đồng bộ lại bảng biểu, thẻ và log từ SQLite", UiTheme.SUCCESS,
+                    () -> {
+                        refreshAllTabs.run();
+                        ToastManager.show(frame, ToastManager.Type.SUCCESS,
+                                "Đã làm mới dữ liệu", "Tất cả màn hình đã được đồng bộ.");
+                    }));
+            items.add(new CommandPaletteDialog.PaletteItem("Hệ thống",
+                    "Đăng xuất phiên làm việc",
+                    "Quay lại màn hình đăng nhập SmartCard", UiTheme.DANGER,
+                    () -> {
+                        accountService.logout();
+                        applySessionView.run();
+                    }));
+
+            for (Employee emp : employeeProvider.findAll()) {
+                if (!admin && (empScope == null || !empScope.equals(emp.getEmployeeId()))) {
+                    continue;
+                }
+                items.add(new CommandPaletteDialog.PaletteItem("Nhân viên",
+                        emp.getEmployeeId() + " — " + emp.getFullName(),
+                        emp.getDepartment() + " · " + emp.getPosition(),
+                        new Color(13, 148, 136),
+                        () -> selectNav.accept(NAV_PEOPLE_CARDS)));
+            }
+
+            for (VirtualCard vc : cardProvider.findAll()) {
+                if (!admin && (empScope == null || !empScope.equals(vc.getEmployeeId()))) {
+                    continue;
+                }
+                items.add(new CommandPaletteDialog.PaletteItem("Thẻ thông minh",
+                        vc.getCardId() + " [" + vc.getStatus() + "]",
+                        "Chủ thẻ: " + vc.getEmployeeId() + " · PIN tries còn: "
+                                + cardPinService.getTriesRemaining(vc.getCardId()) + "/3",
+                        new Color(37, 99, 235),
+                        () -> selectNav.accept(NAV_PEOPLE_CARDS)));
+            }
+
+            CommandPaletteDialog.open(frame, items);
+        };
+
+        quickSearchBtn.addActionListener(e -> openCommandPalette.run());
+        frame.getRootPane().registerKeyboardAction(
+                e -> openCommandPalette.run(),
+                KeyStroke.getKeyStroke(KeyEvent.VK_K, InputEvent.CTRL_DOWN_MASK),
+                JComponent.WHEN_IN_FOCUSED_WINDOW);
+
         accountPanelRef[0] = new AccountPanel(
                 accountService, employeeProvider, cardProvider, cardPhotoService, updateSimulatorTrace, applySessionView);
-        loginPanelRef[0] = new LoginPanel(accountService, applySessionView);
+        loginPanelRef[0] = new LoginPanel(
+                accountService,
+                employeeProvider,
+                cardProvider,
+                cardPinService,
+                cardCryptoService,
+                applySessionView,
+                updateSimulatorTrace);
 
         attendanceTabs.addChangeListener(() -> {
             Component c = attendanceTabs.getSelectedComponent();
@@ -987,6 +1275,7 @@ public class MainApp {
 
     private JPanel buildSidebar(
             Map<String, SidebarNavButton> navButtons,
+            Map<String, Component> navStruts,
             java.util.function.Consumer<String> onSelect,
             SidebarUserCard userCard) {
         JPanel sidebar = new JPanel(new BorderLayout());
@@ -1014,12 +1303,12 @@ public class MainApp {
         menuList.setLayout(new BoxLayout(menuList, BoxLayout.Y_AXIS));
         menuList.setOpaque(false);
 
-        addNavButton(menuList, navButtons, NAV_DASHBOARD, "Tổng quan", onSelect);
-        addNavButton(menuList, navButtons, NAV_ATTENDANCE, "Chấm công & Báo cáo", onSelect);
-        addNavButton(menuList, navButtons, NAV_ACCESS, "Kiểm soát ra vào", onSelect);
-        addNavButton(menuList, navButtons, NAV_PEOPLE_CARDS, "Nhân sự & Thẻ", onSelect);
-        addNavButton(menuList, navButtons, NAV_SECURITY_DEVICE, "Bảo mật & Thiết bị", onSelect);
-        addNavButton(menuList, navButtons, NAV_ACCOUNT, "Tài khoản", onSelect);
+        addNavButton(menuList, navButtons, navStruts, NAV_DASHBOARD, "Tổng quan", onSelect);
+        addNavButton(menuList, navButtons, navStruts, NAV_ATTENDANCE, "Chấm công & Báo cáo", onSelect);
+        addNavButton(menuList, navButtons, navStruts, NAV_ACCESS, "Kiểm soát ra vào", onSelect);
+        addNavButton(menuList, navButtons, navStruts, NAV_PEOPLE_CARDS, "Nhân sự & Thẻ", onSelect);
+        addNavButton(menuList, navButtons, navStruts, NAV_SECURITY_DEVICE, "Bảo mật & Thiết bị", onSelect);
+        addNavButton(menuList, navButtons, navStruts, NAV_ACCOUNT, "Tài khoản", onSelect);
 
         sidebar.add(brandBox, BorderLayout.NORTH);
         sidebar.add(menuList, BorderLayout.CENTER);
@@ -1030,14 +1319,49 @@ public class MainApp {
     private static void addNavButton(
             JPanel container,
             Map<String, SidebarNavButton> navButtons,
+            Map<String, Component> navStruts,
             String key,
             String label,
             java.util.function.Consumer<String> onSelect) {
         SidebarNavButton btn = new SidebarNavButton(key, label);
         btn.addActionListener(e -> onSelect.accept(key));
         navButtons.put(key, btn);
+        Component strut = Box.createVerticalStrut(6);
+        navStruts.put(key, strut);
         container.add(btn);
-        container.add(Box.createVerticalStrut(6));
+        container.add(strut);
+    }
+
+    private static void applySidebarRoleLayout(
+            Map<String, SidebarNavButton> navButtons,
+            Map<String, Component> navStruts,
+            boolean admin) {
+        for (SidebarNavButton btn : navButtons.values()) {
+            btn.setUserTheme(!admin);
+        }
+        setNavItem(navButtons, navStruts, NAV_DASHBOARD, admin ? "Tổng quan" : "Trang chủ", true);
+        setNavItem(navButtons, navStruts, NAV_ATTENDANCE, admin ? "Chấm công & Báo cáo" : "Chấm công của tôi", true);
+        setNavItem(navButtons, navStruts, NAV_ACCESS, admin ? "Kiểm soát ra vào" : "Ra vào khu vực", true);
+        setNavItem(navButtons, navStruts, NAV_PEOPLE_CARDS, admin ? "Nhân sự & Thẻ" : "Thẻ & Bảo mật của tôi", true);
+        setNavItem(navButtons, navStruts, NAV_SECURITY_DEVICE, "Bảo mật & Thiết bị", admin);
+        setNavItem(navButtons, navStruts, NAV_ACCOUNT, admin ? "Tài khoản" : "Tài khoản & Hồ sơ", true);
+    }
+
+    private static void setNavItem(
+            Map<String, SidebarNavButton> navButtons,
+            Map<String, Component> navStruts,
+            String key,
+            String label,
+            boolean visible) {
+        SidebarNavButton btn = navButtons.get(key);
+        if (btn != null) {
+            btn.setText(label);
+            btn.setVisible(visible);
+        }
+        Component strut = navStruts.get(key);
+        if (strut != null) {
+            strut.setVisible(visible);
+        }
     }
 
     private static void updateNavButtonStyles(Map<String, SidebarNavButton> navButtons, String activeKey) {
@@ -1049,6 +1373,7 @@ public class MainApp {
     static final class SidebarNavButton extends JButton {
         private final String navKey;
         private boolean active = false;
+        private boolean userTheme = false;
         private float hoverProgress = 0f;
         private boolean hovering = false;
         private final Timer hoverTimer;
@@ -1097,6 +1422,11 @@ public class MainApp {
             });
         }
 
+        void setUserTheme(boolean userTheme) {
+            this.userTheme = userTheme;
+            repaint();
+        }
+
         void setActive(boolean active) {
             this.active = active;
             setIcon(new SidebarIcon(navKey, active ? Color.WHITE : UiTheme.SIDEBAR_TEXT));
@@ -1112,9 +1442,15 @@ public class MainApp {
             int h = getHeight();
 
             if (active) {
-                g2.setPaint(new GradientPaint(0, 0, new Color(30, 58, 138), w, h, new Color(37, 99, 235)));
-                g2.fillRoundRect(0, 0, w, h, 11, 11);
-                g2.setColor(new Color(147, 197, 253));
+                if (userTheme) {
+                    g2.setPaint(new GradientPaint(0, 0, new Color(15, 118, 110), w, h, new Color(5, 150, 105)));
+                    g2.fillRoundRect(0, 0, w, h, 11, 11);
+                    g2.setColor(new Color(110, 231, 183));
+                } else {
+                    g2.setPaint(new GradientPaint(0, 0, new Color(30, 58, 138), w, h, new Color(37, 99, 235)));
+                    g2.fillRoundRect(0, 0, w, h, 11, 11);
+                    g2.setColor(new Color(147, 197, 253));
+                }
                 g2.fillRoundRect(2, 8, 3, h - 16, 3, 3);
             } else if (hoverProgress > 0.01f) {
                 int alpha = Math.min(255, Math.round(hoverProgress * 220f));
@@ -1391,6 +1727,8 @@ public class MainApp {
                 HeaderIconBadge iconBadge,
                 JLabel titleLabel,
                 JLabel subtitleLabel,
+                JButton quickSearchBtn,
+                JButton themeToggleBtn,
                 HeaderStatusPill statusPill,
                 HeaderRolePill rolePill) {
             setLayout(new BorderLayout(14, 0));
@@ -1422,9 +1760,15 @@ public class MainApp {
             rg.gridy = 0;
             rg.anchor = GridBagConstraints.CENTER;
             rg.gridx = 0;
+            rg.insets = new Insets(0, 0, 0, 8);
+            rightWrap.add(quickSearchBtn, rg);
+            rg.gridx = 1;
+            rg.insets = new Insets(0, 0, 0, 10);
+            rightWrap.add(themeToggleBtn, rg);
+            rg.gridx = 2;
             rg.insets = new Insets(0, 0, 0, 10);
             rightWrap.add(statusPill, rg);
-            rg.gridx = 1;
+            rg.gridx = 3;
             rg.insets = new Insets(0, 0, 0, 0);
             rightWrap.add(rolePill, rg);
 
@@ -1437,7 +1781,9 @@ public class MainApp {
             Graphics2D g2 = (Graphics2D) g.create();
             int w = getWidth();
             int h = getHeight();
-            g2.setPaint(new GradientPaint(0, 0, Color.WHITE, 0, h, new Color(248, 250, 252)));
+            Color top = UiTheme.isDarkMode() ? UiTheme.CARD_BG : Color.WHITE;
+            Color bottom = UiTheme.isDarkMode() ? UiTheme.APP_BG : new Color(248, 250, 252);
+            g2.setPaint(new GradientPaint(0, 0, top, 0, h, bottom));
             g2.fillRect(0, 0, w, h);
             g2.setColor(UiTheme.CARD_BORDER);
             g2.drawLine(0, h - 1, w, h - 1);
@@ -1466,11 +1812,17 @@ public class MainApp {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             int w = getWidth();
             int h = getHeight();
-            g2.setPaint(new GradientPaint(0, 0, new Color(239, 246, 255), w, h, new Color(219, 234, 254)));
+            boolean dark = UiTheme.isDarkMode();
+            if (dark) {
+                g2.setPaint(new GradientPaint(0, 0, new Color(30, 58, 138), w, h, new Color(30, 41, 59)));
+            } else {
+                g2.setPaint(new GradientPaint(0, 0, new Color(239, 246, 255), w, h, new Color(219, 234, 254)));
+            }
             g2.fillRoundRect(0, 0, w - 1, h - 1, 12, 12);
-            g2.setColor(new Color(191, 219, 254));
+            g2.setColor(dark ? new Color(59, 130, 246) : new Color(191, 219, 254));
             g2.drawRoundRect(0, 0, w - 1, h - 1, 12, 12);
-            new SidebarIcon(navKey, UiTheme.PRIMARY).paintIcon(this, g2, (w - 16) / 2, (h - 16) / 2);
+            new SidebarIcon(navKey, dark ? new Color(147, 197, 253) : UiTheme.PRIMARY).paintIcon(
+                    this, g2, (w - 16) / 2, (h - 16) / 2);
             g2.dispose();
         }
     }
@@ -1543,12 +1895,21 @@ public class MainApp {
             int h = getHeight();
             int arc = h - 1;
 
-            Color baseBg = connected ? new Color(236, 253, 245) : new Color(248, 250, 252);
-            Color hoverBg = connected ? new Color(209, 250, 229) : new Color(239, 246, 255);
+            boolean dark = UiTheme.isDarkMode();
+            Color baseBg = connected
+                    ? UiTheme.COLOR_ALLOW_BG
+                    : (dark ? UiTheme.ZEBRA_ROW : new Color(248, 250, 252));
+            Color hoverBg = connected
+                    ? (dark ? new Color(22, 101, 52) : new Color(209, 250, 229))
+                    : (dark ? new Color(51, 65, 85) : new Color(239, 246, 255));
             Color bg = blend(baseBg, hoverBg, hoverProgress);
 
-            Color baseBorder = connected ? new Color(110, 231, 183) : new Color(203, 213, 225);
-            Color hoverBorder = connected ? new Color(16, 185, 129) : new Color(147, 197, 253);
+            Color baseBorder = connected
+                    ? (dark ? UiTheme.SUCCESS : new Color(110, 231, 183))
+                    : UiTheme.CARD_BORDER;
+            Color hoverBorder = connected
+                    ? new Color(16, 185, 129)
+                    : (dark ? new Color(96, 165, 250) : new Color(147, 197, 253));
             Color border = blend(baseBorder, hoverBorder, hoverProgress);
 
             g2.setColor(bg);
@@ -1559,8 +1920,8 @@ public class MainApp {
             // Live status dot with soft halo
             int dotCx = 16;
             int dotCy = h / 2;
-            Color dotHalo = connected ? new Color(34, 197, 94, 65) : new Color(100, 116, 139, 45);
-            Color dotCore = connected ? new Color(22, 163, 74) : new Color(100, 116, 139);
+            Color dotHalo = connected ? new Color(34, 197, 94, 65) : new Color(148, 163, 184, 55);
+            Color dotCore = connected ? new Color(22, 163, 74) : UiTheme.TEXT_SECONDARY;
             g2.setColor(dotHalo);
             g2.fillOval(dotCx - 6, dotCy - 6, 12, 12);
             g2.setColor(dotCore);
@@ -1569,14 +1930,15 @@ public class MainApp {
             Font f = (getFont() != null ? getFont() : UiTheme.resolveCrispFont(12)).deriveFont(Font.BOLD, 12f);
             g2.setFont(f);
             FontMetrics fm = g2.getFontMetrics();
-            g2.setColor(connected ? new Color(21, 128, 61) : new Color(51, 65, 85));
+            Color labelCol = connected ? UiTheme.COLOR_ALLOW_FG : UiTheme.TEXT_PRIMARY;
+            g2.setColor(labelCol);
             int ty = (h + fm.getAscent() - fm.getDescent()) / 2;
             g2.drawString(statusText, 28, ty);
 
             // Subtle chevron on right
             int cx = w - 14;
             g2.setStroke(new BasicStroke(1.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g2.setColor(connected ? new Color(21, 128, 61, 175) : new Color(100, 116, 139, 175));
+            g2.setColor(new Color(labelCol.getRed(), labelCol.getGreen(), labelCol.getBlue(), 180));
             g2.drawLine(cx - 2, dotCy - 3, cx + 1, dotCy);
             g2.drawLine(cx + 1, dotCy, cx - 2, dotCy + 3);
             g2.dispose();
@@ -1627,12 +1989,16 @@ public class MainApp {
             int arc = h - 1;
 
             if (admin) {
-                g2.setPaint(new GradientPaint(0, 0, new Color(239, 246, 255), w, h, new Color(219, 234, 254)));
+                if (UiTheme.isDarkMode()) {
+                    g2.setPaint(new GradientPaint(0, 0, new Color(30, 58, 138), w, h, new Color(30, 64, 175)));
+                } else {
+                    g2.setPaint(new GradientPaint(0, 0, new Color(239, 246, 255), w, h, new Color(219, 234, 254)));
+                }
             } else {
-                g2.setPaint(new GradientPaint(0, 0, new Color(248, 250, 252), w, h, new Color(241, 245, 249)));
+                g2.setColor(UiTheme.ZEBRA_ROW);
             }
             g2.fillRoundRect(0, 0, w - 1, h - 1, arc, arc);
-            g2.setColor(admin ? new Color(147, 197, 253) : new Color(203, 213, 225));
+            g2.setColor(admin ? new Color(147, 197, 253) : UiTheme.CARD_BORDER);
             g2.drawRoundRect(0, 0, w - 1, h - 1, arc, arc);
 
             // Mini circular avatar
@@ -1654,7 +2020,7 @@ public class MainApp {
             Font lf = (getFont() != null ? getFont() : UiTheme.resolveCrispFont(12)).deriveFont(Font.BOLD, 12f);
             g2.setFont(lf);
             FontMetrics lfm = g2.getFontMetrics();
-            g2.setColor(admin ? new Color(30, 64, 175) : new Color(51, 65, 85));
+            g2.setColor(admin ? (UiTheme.isDarkMode() ? new Color(219, 234, 254) : new Color(30, 64, 175)) : UiTheme.TEXT_PRIMARY);
             g2.drawString(label, avX + av + 8, (h + lfm.getAscent() - lfm.getDescent()) / 2);
             g2.dispose();
         }
@@ -1733,31 +2099,41 @@ public class MainApp {
         }
     }
 
-    private static void updatePageHeader(String key, JLabel title, JLabel subtitle) {
+    private static void updatePageHeader(String key, boolean admin, JLabel title, JLabel subtitle) {
         switch (key) {
             case NAV_DASHBOARD:
-                title.setText("Tổng quan hệ thống");
-                subtitle.setText("Bức tranh tổng thể về nhân sự, thẻ thông minh, chấm công và an ninh ra vào");
+                title.setText(admin ? "Tổng quan hệ thống" : "Trang chủ Nhân viên");
+                subtitle.setText(admin
+                        ? "Bức tranh tổng thể về nhân sự, thẻ thông minh, chấm công và an ninh ra vào"
+                        : "Theo dõi trạng thái thẻ cá nhân, lượt chấm công và hoạt động ra vào của bạn");
                 break;
             case NAV_ATTENDANCE:
-                title.setText("Chấm công & Báo cáo");
-                subtitle.setText("Ghi nhận vào/ra ca, tính giờ làm việc, tra cứu lịch sử và thống kê");
+                title.setText(admin ? "Chấm công & Báo cáo" : "Chấm công của tôi");
+                subtitle.setText(admin
+                        ? "Ghi nhận vào/ra ca, tính giờ làm việc, tra cứu lịch sử và thống kê"
+                        : "Chấm công vào/ra ca bằng thẻ cá nhân, xem giờ làm và lịch sử cá nhân");
                 break;
             case NAV_ACCESS:
-                title.setText("Kiểm soát ra vào khu vực");
-                subtitle.setText("Mô phỏng quẹt thẻ qua cửa và quản lý quy tắc / quyền tạm thời");
+                title.setText(admin ? "Kiểm soát ra vào khu vực" : "Ra vào khu vực");
+                subtitle.setText(admin
+                        ? "Mô phỏng quẹt thẻ qua cửa và quản lý quy tắc / quyền tạm thời"
+                        : "Kiểm tra quyền ra vào khu vực bằng thẻ cá nhân và xem nhật ký quẹt cửa");
                 break;
             case NAV_PEOPLE_CARDS:
-                title.setText("Nhân sự & Thẻ thông minh");
-                subtitle.setText("Quản lý hồ sơ nhân viên, cấp phát thẻ, trạng thái và mã PIN");
+                title.setText(admin ? "Nhân sự & Thẻ thông minh" : "Thẻ & Bảo mật của tôi");
+                subtitle.setText(admin
+                        ? "Quản lý hồ sơ nhân viên, cấp phát thẻ, trạng thái và mã PIN"
+                        : "Xem thẻ 3D cá nhân, xác thực/đổi PIN và kiểm tra toàn vẹn AES-128 / RSA");
                 break;
             case NAV_SECURITY_DEVICE:
                 title.setText("Bảo mật & Thiết bị JCSL");
-                subtitle.setText("Xác thực chống giả mạo AES-GCM / RSA-2048 và kết nối Java Card Simulator");
+                subtitle.setText("Xác thực AES-128 / RSA-1024 trực tiếp trên Chip, Live APDU Monitor và kết nối JCSL");
                 break;
             case NAV_ACCOUNT:
-                title.setText("Tài khoản & Phiên đăng nhập");
-                subtitle.setText("Thông tin cá nhân, đổi mật khẩu và quản lý tài khoản hệ thống");
+                title.setText(admin ? "Tài khoản & Phiên đăng nhập" : "Tài khoản & Hồ sơ cá nhân");
+                subtitle.setText(admin
+                        ? "Thông tin cá nhân, đổi mật khẩu và quản lý tài khoản hệ thống"
+                        : "Xem hồ sơ nhân viên, ảnh thẻ cá nhân, đổi mật khẩu và đăng xuất");
                 break;
             default:
                 break;
@@ -1777,6 +2153,9 @@ public class MainApp {
             JButton resetSeedBtn,
             JLabel modeBadge,
             JLabel apduTraceLabel,
+            JLabel chipStatusSummaryLabel,
+            ChipEepromMapPanel chipEepromMapPanel,
+            ApduMonitorPanel apduMonitorPanel,
             String dbFilePath) {
         JPanel wrapper = new JPanel(new BorderLayout(14, 14));
         wrapper.setBackground(UiTheme.APP_BG);
@@ -1830,33 +2209,36 @@ public class MainApp {
         gbc.gridy = 2;
         jcslForm.add(createApduTerminalBox(apduTraceLabel), gbc);
 
+        gbc.gridy = 3;
+        jcslForm.add(chipStatusSummaryLabel, gbc);
+
+        gbc.gridy = 4;
+        jcslForm.add(chipEepromMapPanel, gbc);
+
         jcslCard.add(jcslForm, BorderLayout.CENTER);
 
-        JPanel sysCard = UiTheme.createCardPanel(new BorderLayout(0, 12));
+        JPanel sysCard = UiTheme.createCardPanel(new BorderLayout(0, 10));
         sysCard.add(UiTheme.createSectionHeader(
-                "Cấu hình kiểm thử & Dữ liệu hệ thống",
-                "Tùy chọn kiểm tra bảo mật khi mô phỏng và quản lý cơ sở dữ liệu SQLite cục bộ"), BorderLayout.NORTH);
+                "Cấu hình bảo mật & Dữ liệu hệ thống",
+                "Tùy chọn kiểm tra bảo mật trên chip và quản lý cơ sở dữ liệu SQLite cục bộ"), BorderLayout.NORTH);
 
-        JPanel sysBody = new JPanel(new GridLayout(3, 1, 0, 10));
+        JPanel sysBody = new JPanel(new FlowLayout(FlowLayout.LEFT, 16, 4));
         sysBody.setOpaque(false);
         sysBody.add(securityCheck);
 
-        JLabel dbInfo = new JLabel("Đường dẫn CSDL SQLite: " + dbFilePath);
+        JLabel dbInfo = new JLabel("SQLite: " + dbFilePath);
         dbInfo.setForeground(UiTheme.TEXT_SECONDARY);
         sysBody.add(dbInfo);
-
-        JPanel seedRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        seedRow.setOpaque(false);
-        seedRow.add(resetSeedBtn);
-        sysBody.add(seedRow);
+        sysBody.add(resetSeedBtn);
 
         sysCard.add(sysBody, BorderLayout.CENTER);
 
         stack.add(jcslCard);
-        stack.add(Box.createVerticalStrut(14));
+        stack.add(Box.createVerticalStrut(12));
         stack.add(sysCard);
 
         wrapper.add(stack, BorderLayout.NORTH);
+        wrapper.add(apduMonitorPanel, BorderLayout.CENTER);
         return wrapper;
     }
 
@@ -2082,7 +2464,7 @@ public class MainApp {
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
             int w = getWidth();
             int h = getHeight();
-            g2.setColor(new Color(248, 250, 252));
+            g2.setColor(UiTheme.ZEBRA_ROW);
             g2.fillRoundRect(0, 0, w - 1, h - 1, h - 1, h - 1);
             g2.setColor(UiTheme.CARD_BORDER);
             g2.drawRoundRect(0, 0, w - 1, h - 1, h - 1, h - 1);

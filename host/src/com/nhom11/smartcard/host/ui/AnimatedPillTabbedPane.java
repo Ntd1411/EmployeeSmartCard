@@ -320,9 +320,10 @@ public final class AnimatedPillTabbedPane extends JPanel {
 
             int trackW = getWidth();
             int trackH = getHeight();
-            g2.setColor(new Color(226, 232, 240));
+            boolean dark = UiTheme.isDarkMode();
+            g2.setColor(dark ? new Color(30, 41, 59) : new Color(226, 232, 240));
             g2.fillRoundRect(0, 0, trackW - 1, trackH - 1, 14, 14);
-            g2.setColor(new Color(203, 213, 225));
+            g2.setColor(UiTheme.CARD_BORDER);
             g2.drawRoundRect(0, 0, trackW - 1, trackH - 1, 14, 14);
 
             // Hover pills for inactive tabs
@@ -331,7 +332,7 @@ public final class AnimatedPillTabbedPane extends JPanel {
                 if (i != selectedIndex && entry.hoverAlpha > 0.01f) {
                     Rectangle r = bounds[i];
                     int alpha = Math.min(255, Math.round(entry.hoverAlpha * 235f));
-                    g2.setColor(new Color(255, 255, 255, alpha));
+                    g2.setColor(dark ? new Color(51, 65, 85, alpha) : new Color(255, 255, 255, alpha));
                     g2.fillRoundRect(r.x, r.y, r.width, r.height, 10, 10);
                     g2.setColor(new Color(147, 197, 253, Math.round(entry.hoverAlpha * 160f)));
                     g2.drawRoundRect(r.x, r.y, r.width - 1, r.height - 1, 10, 10);
@@ -364,11 +365,8 @@ public final class AnimatedPillTabbedPane extends JPanel {
                 if (i == selectedIndex) {
                     g2.setColor(Color.WHITE);
                 } else {
-                    float h = entry.hoverAlpha;
-                    int cr = Math.round(71 + (29 - 71) * h);
-                    int cg = Math.round(85 + (78 - 85) * h);
-                    int cb = Math.round(105 + (216 - 105) * h);
-                    g2.setColor(new Color(cr, cg, cb));
+                    Color targetHover = dark ? Color.WHITE : new Color(29, 78, 216);
+                    g2.setColor(UiTheme.blendColor(UiTheme.TEXT_SECONDARY, targetHover, entry.hoverAlpha));
                 }
                 int tw = fm.stringWidth(entry.title);
                 int tx = r.x + (r.width - tw) / 2;
