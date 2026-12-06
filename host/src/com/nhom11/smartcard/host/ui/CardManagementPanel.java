@@ -350,7 +350,6 @@ public final class CardManagementPanel extends JPanel {
 
         JPanel rightCol = new JPanel(new BorderLayout(0, 10));
         rightCol.setOpaque(false);
-        rightCol.setPreferredSize(new Dimension(390, 0));
 
         JPanel visualCardBox = UiTheme.createCardPanel(new BorderLayout(0, 4));
         visualCardBox.add(UiTheme.createCardPreviewHeader("Xem trước thẻ thông minh", cardVisual), BorderLayout.NORTH);
@@ -365,6 +364,7 @@ public final class CardManagementPanel extends JPanel {
 
         JPanel rightWrap = new JPanel(new BorderLayout());
         rightWrap.setOpaque(false);
+        rightWrap.setMinimumSize(new Dimension(370, 0));
         rightWrap.add(rightCol, BorderLayout.NORTH);
 
         JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftStack, rightWrap);

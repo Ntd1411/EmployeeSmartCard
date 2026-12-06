@@ -270,7 +270,6 @@ public final class EmployeeManagementPanel extends JPanel {
         tableCard.add(tableScroll, BorderLayout.CENTER);
 
         JPanel rightPanel = UiTheme.createCardPanel(new BorderLayout(0, 12));
-        rightPanel.setPreferredSize(new Dimension(370, 0));
 
         JPanel infoSection = new JPanel(new BorderLayout(0, 8));
         infoSection.setOpaque(false);
@@ -297,6 +296,7 @@ public final class EmployeeManagementPanel extends JPanel {
 
         JPanel rightWrap = new JPanel(new BorderLayout());
         rightWrap.setOpaque(false);
+        rightWrap.setMinimumSize(new Dimension(340, 0));
         rightWrap.add(rightPanel, BorderLayout.NORTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableCard, rightWrap);
