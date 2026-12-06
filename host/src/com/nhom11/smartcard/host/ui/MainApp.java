@@ -849,6 +849,72 @@ public class MainApp {
 
         final LoginPanel[] loginPanelRef = new LoginPanel[1];
 
+        final boolean[] autoProbingJcsl = { false };
+        Runnable autoProbeJcsl = () -> {
+            if (!accountService.isAdmin() || apduGateway.isConnected() || autoProbingJcsl[0]) {
+                return;
+            }
+            String host = hostField.getText().trim();
+            int port;
+            try {
+                port = Integer.parseInt(portField.getText().trim());
+            } catch (NumberFormatException ex) {
+                return;
+            }
+            autoProbingJcsl[0] = true;
+            char[] pinChars = pinField.getPassword();
+            apduFooterLabel.setText("Đang kiểm tra cổng JCSL " + host + ":" + port + "...");
+            new SwingWorker<ConnectOutcome, Void>() {
+                @Override
+                protected ConnectOutcome doInBackground() {
+                    try {
+                        try (java.net.Socket probe = new java.net.Socket()) {
+                            probe.connect(new java.net.InetSocketAddress(host, port), 1200);
+                        }
+                        apduGateway.connect(host, port);
+                        CardGateway.CardGatewayResult pinRes = null;
+                        if (pinChars.length > 0) {
+                            pinRes = apduGateway.verifyPin(pinChars);
+                        }
+                        return new ConnectOutcome(true, pinRes, null);
+                    } catch (Exception ex) {
+                        return new ConnectOutcome(false, null, ex.getMessage());
+                    } finally {
+                        Arrays.fill(pinChars, '\0');
+                    }
+                }
+
+                @Override
+                protected void done() {
+                    autoProbingJcsl[0] = false;
+                    ConnectOutcome outcome;
+                    try {
+                        outcome = get();
+                    } catch (Exception ex) {
+                        outcome = new ConnectOutcome(false, null, ex.getMessage());
+                    }
+                    if (outcome.connected && accountService.isAdmin()) {
+                        switchableGateway.useDelegate(apduGateway);
+                        deployBtn.setEnabled(false);
+                        connectBtn.setEnabled(false);
+                        hostField.setEnabled(false);
+                        portField.setEnabled(false);
+                        verifyPinBtn.setEnabled(true);
+                        readChipBtn.setEnabled(true);
+                        disconnectBtn.setEnabled(true);
+                        setConnectedPill.run();
+                        updateSimulatorTrace.run();
+                    } else {
+                        switchableGateway.useDelegate(virtualGateway);
+                        setVirtualPill.run();
+                        String msg = "JCSL chưa sẵn sàng (" + host + ":" + port + ") — đang dùng Thẻ ảo nội bộ.";
+                        apduTraceLabel.setText("> [VIRTUAL] " + msg);
+                        apduFooterLabel.setText(msg);
+                    }
+                }
+            }.execute();
+        };
+
         Runnable applySessionView = () -> {
             String currentUser = accountService.currentUser();
             if (currentUser == null) {
@@ -942,6 +1008,9 @@ public class MainApp {
             }
             selectNav.accept(NAV_DASHBOARD);
             rootLayout.show(rootContainer, "WORKSPACE");
+            if (admin) {
+                autoProbeJcsl.run();
+            }
         };
 
         sidebarUserCard.onLogout(() -> {
