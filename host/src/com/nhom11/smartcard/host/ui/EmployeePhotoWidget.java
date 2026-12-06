@@ -182,7 +182,7 @@ public final class EmployeePhotoWidget extends JPanel {
 
             if (photo != null) {
                 java.awt.Shape prev = g2.getClip();
-                g2.setClip(shape);
+                g2.clip(shape);
                 int pad = 4;
                 g2.drawImage(photo, pad, pad, w - pad * 2, h - pad * 2, null);
                 g2.setClip(prev);
