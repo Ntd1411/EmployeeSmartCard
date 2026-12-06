@@ -1009,6 +1009,11 @@ public class MainApp {
             boolean nextDark = !UiTheme.isDarkMode();
             UiTheme.applyDarkMode(nextDark, frame);
             themeToggleBtn.setText(nextDark ? "Chế độ Sáng" : "Chế độ Tối");
+            // Keep dark sidebar & terminal colors intact after Look&Feel tree update
+            sidebar.setBackground(UiTheme.SIDEBAR_BG);
+            updateNavButtonStyles(navButtons, activeNavKey[0]);
+            apduTraceArea.setBackground(new Color(15, 23, 42));
+            apduTraceArea.setForeground(new Color(56, 189, 248));
             ToastManager.show(
                     frame,
                     ToastManager.Type.INFO,
@@ -1396,6 +1401,7 @@ public class MainApp {
             SidebarUserCard userCard) {
         JPanel sidebar = new JPanel(new BorderLayout());
         sidebar.setBackground(UiTheme.SIDEBAR_BG);
+        sidebar.putClientProperty("uiKeepDarkSurface", Boolean.TRUE);
         sidebar.setPreferredSize(new Dimension(238, 700));
         sidebar.setBorder(BorderFactory.createEmptyBorder(18, 14, 16, 14));
 
@@ -1583,6 +1589,15 @@ public class MainApp {
         void setUserTheme(boolean userTheme) {
             this.userTheme = userTheme;
             repaint();
+        }
+
+        @Override
+        public void updateUI() {
+            super.updateUI();
+            setForeground(active ? Color.WHITE : UiTheme.SIDEBAR_TEXT);
+            setOpaque(false);
+            setContentAreaFilled(false);
+            setBorderPainted(false);
         }
 
         void setActive(boolean active) {
@@ -2557,6 +2572,7 @@ public class MainApp {
             }
         };
         term.setOpaque(false);
+        term.putClientProperty("uiKeepDarkSurface", Boolean.TRUE);
         term.setBorder(BorderFactory.createEmptyBorder(9, 14, 10, 14));
 
         JPanel head = new JPanel(new BorderLayout(8, 0));

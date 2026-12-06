@@ -103,12 +103,9 @@ public final class SearchableSelector<T> extends JPanel {
         UiTheme.styleField(searchField, Math.max(150, width - 30));
         searchField.putClientProperty("JTextField.placeholderText", "Tìm theo mã hoặc tên...");
 
-        dropBtn.setFocusPainted(false);
-        dropBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         dropBtn.setMargin(new Insets(2, 6, 2, 6));
         dropBtn.setPreferredSize(new Dimension(30, 34));
-        dropBtn.putClientProperty("FlatLaf.style",
-                "background: #F8FAFC; foreground: #475569; borderColor: #CBD5E1; hoverBackground: #E2E8F0");
+        UiTheme.styleIconToolButton(dropBtn);
         dropBtn.addActionListener(e -> {
             if (!searchField.isEnabled()) {
                 return;
@@ -156,8 +153,8 @@ public final class SearchableSelector<T> extends JPanel {
                 lbl.setText(item == null ? "" : labelExtractor.apply(item));
                 lbl.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
                 if (isSelected) {
-                    lbl.setBackground(new Color(239, 246, 255));
-                    lbl.setForeground(UiTheme.PRIMARY);
+                    lbl.setBackground(UiTheme.isDarkMode() ? new Color(30, 58, 138) : new Color(239, 246, 255));
+                    lbl.setForeground(UiTheme.isDarkMode() ? Color.WHITE : UiTheme.PRIMARY);
                 } else {
                     lbl.setBackground(UiTheme.CARD_BG);
                     lbl.setForeground(UiTheme.TEXT_PRIMARY);
@@ -290,6 +287,12 @@ public final class SearchableSelector<T> extends JPanel {
         }
         int visible = Math.min(MAX_VISIBLE_ROWS, matches.size());
         int popupWidth = Math.max(getWidth(), 260);
+        popup.setBackground(UiTheme.CARD_BG);
+        popup.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(UiTheme.CARD_BORDER, 1),
+                BorderFactory.createEmptyBorder(4, 4, 4, 4)));
+        resultList.setBackground(UiTheme.CARD_BG);
+        listScroll.getViewport().setBackground(UiTheme.CARD_BG);
         listScroll.setPreferredSize(new Dimension(popupWidth - 10, visible * ROW_HEIGHT + 4));
         resultList.setVisibleRowCount(visible);
         int selectedIdx = selectedItem == null ? 0 : Math.max(0, matches.indexOf(selectedItem));

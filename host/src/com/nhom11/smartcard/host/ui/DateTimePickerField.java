@@ -50,12 +50,9 @@ final class DateTimePickerField extends JPanel {
 
         this.calendarBtn = new JButton(UiTheme.createCalendarIcon(UiTheme.PRIMARY));
         calendarBtn.setToolTipText(mode == Mode.DATE_TIME ? "Chọn ngày & giờ trên lịch" : "Chọn ngày trên lịch");
-        calendarBtn.setFocusPainted(false);
-        calendarBtn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         calendarBtn.setMargin(new Insets(4, 8, 4, 8));
         calendarBtn.setPreferredSize(new Dimension(34, 34));
-        calendarBtn.putClientProperty("FlatLaf.style",
-                "background: #EFF6FF; borderColor: #CBD5E1; hoverBackground: #DBEAFE; pressedBackground: #BFDBFE");
+        UiTheme.styleIconToolButton(calendarBtn);
         calendarBtn.addActionListener(e -> openPopup());
 
         add(textField, BorderLayout.CENTER);
@@ -222,11 +219,13 @@ final class DateTimePickerField extends JPanel {
                         dayBtn.setBackground(UiTheme.PRIMARY);
                         dayBtn.setForeground(Color.WHITE);
                     } else if (cellDate.equals(today)) {
-                        dayBtn.putClientProperty("FlatLaf.style",
-                                "background: #EFF6FF; foreground: #1D4ED8; borderColor: #93C5FD; font: bold");
+                        dayBtn.putClientProperty("FlatLaf.style", UiTheme.isDarkMode()
+                                ? "background: #1E3A8A; foreground: #DBEAFE; borderColor: #60A5FA; font: bold"
+                                : "background: #EFF6FF; foreground: #1D4ED8; borderColor: #93C5FD; font: bold");
                     } else {
-                        dayBtn.putClientProperty("FlatLaf.style",
-                                "background: #FFFFFF; foreground: #0F172A; borderWidth: 0; hoverBackground: #F1F5F9");
+                        dayBtn.putClientProperty("FlatLaf.style", UiTheme.isDarkMode()
+                                ? "background: #1E293B; foreground: #F1F5F9; borderWidth: 0; hoverBackground: #334155"
+                                : "background: #FFFFFF; foreground: #0F172A; borderWidth: 0; hoverBackground: #F1F5F9");
                     }
                     dayBtn.addActionListener(ev -> {
                         selectedDate[0] = cellDate;
@@ -297,8 +296,9 @@ final class DateTimePickerField extends JPanel {
         btn.setFocusPainted(false);
         btn.setMargin(new Insets(2, 6, 2, 6));
         btn.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        btn.putClientProperty("FlatLaf.style",
-                "background: #F8FAFC; foreground: #334155; borderColor: #E2E8F0; hoverBackground: #E2E8F0");
+        btn.putClientProperty("FlatLaf.style", UiTheme.isDarkMode()
+                ? "background: #334155; foreground: #F1F5F9; borderColor: #475569; hoverBackground: #475569"
+                : "background: #F8FAFC; foreground: #334155; borderColor: #E2E8F0; hoverBackground: #E2E8F0");
         return btn;
     }
 }

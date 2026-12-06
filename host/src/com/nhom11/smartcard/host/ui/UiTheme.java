@@ -229,6 +229,9 @@ final class UiTheme {
         if (comp == null) {
             return;
         }
+        if (comp instanceof JComponent jc && Boolean.TRUE.equals(jc.getClientProperty("uiKeepDarkSurface"))) {
+            return;
+        }
         Color bg = comp.getBackground();
         if (bg != null) {
             if (bg.equals(oldAppBg)) {
@@ -253,6 +256,8 @@ final class UiTheme {
                 styleSecondaryButton(btn);
             } else if ("flip".equals(variant)) {
                 applyFlipButtonStyle(btn);
+            } else if ("iconTool".equals(variant)) {
+                styleIconToolButton(btn);
             }
         } else if (comp instanceof JLabel lbl) {
             Object semantic = lbl.getClientProperty("bannerSemantic");
@@ -266,7 +271,11 @@ final class UiTheme {
         } else if (comp instanceof JTable table) {
             styleTable(table);
         } else if (comp instanceof JViewport vp) {
-            vp.setBackground(CARD_BG);
+            if (Boolean.TRUE.equals(vp.getClientProperty("uiPageViewport"))) {
+                vp.setBackground(APP_BG);
+            } else {
+                vp.setBackground(CARD_BG);
+            }
         }
         if (comp instanceof Container container) {
             for (Component child : container.getComponents()) {
@@ -1118,8 +1127,22 @@ final class UiTheme {
                 ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(APP_BG);
+        scroll.getViewport().putClientProperty("uiPageViewport", Boolean.TRUE);
         scroll.getVerticalScrollBar().setUnitIncrement(18);
         return scroll;
+    }
+
+    static void styleIconToolButton(JButton btn) {
+        btn.putClientProperty("uiButtonVariant", "iconTool");
+        if (darkMode) {
+            applyButtonStyle(btn,
+                    "background: #1E293B; foreground: #E2E8F0; borderColor: #475569; hoverBackground: #334155; pressedBackground: #475569",
+                    CARD_BG, TEXT_PRIMARY);
+        } else {
+            applyButtonStyle(btn,
+                    "background: #F8FAFC; foreground: #475569; borderColor: #CBD5E1; hoverBackground: #E2E8F0; pressedBackground: #CBD5E1",
+                    new Color(248, 250, 252), TEXT_SECONDARY);
+        }
     }
 
     private static final class ScrollableWidthPanel extends JPanel implements Scrollable {
