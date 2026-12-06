@@ -14,6 +14,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.SortOrder;
 import javax.swing.SwingConstants;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
@@ -65,6 +66,7 @@ public final class ApduMonitorPanel extends JPanel {
         top.add(actions, BorderLayout.EAST);
 
         UiTheme.styleTable(table);
+        UiTheme.enableTableSorting(table, 0, SortOrder.DESCENDING, "Command APDU", "Response");
         Font mono = new Font(Font.MONOSPACED, Font.PLAIN, 12);
         table.setFont(mono);
         table.getColumnModel().getColumn(0).setPreferredWidth(92);
@@ -108,7 +110,10 @@ public final class ApduMonitorPanel extends JPanel {
         countLabel.setText(model.getRowCount() + " dòng");
         int last = model.getRowCount() - 1;
         if (last >= 0) {
-            table.scrollRectToVisible(table.getCellRect(last, 0, true));
+            int viewRow = table.convertRowIndexToView(last);
+            if (viewRow >= 0) {
+                table.scrollRectToVisible(table.getCellRect(viewRow, 0, true));
+            }
         }
     }
 
@@ -131,7 +136,10 @@ public final class ApduMonitorPanel extends JPanel {
         countLabel.setText(model.getRowCount() + " lệnh");
         int last = model.getRowCount() - 1;
         if (last >= 0) {
-            table.scrollRectToVisible(table.getCellRect(last, 0, true));
+            int viewRow = table.convertRowIndexToView(last);
+            if (viewRow >= 0) {
+                table.scrollRectToVisible(table.getCellRect(viewRow, 0, true));
+            }
         }
     }
 
@@ -147,13 +155,13 @@ public final class ApduMonitorPanel extends JPanel {
 
     private void copyAllToClipboard() {
         StringBuilder sb = new StringBuilder();
-        for (int r = 0; r < model.getRowCount(); r++) {
-            sb.append(model.getValueAt(r, 0)).append('\t')
-                    .append(model.getValueAt(r, 1)).append('\t')
-                    .append(model.getValueAt(r, 2)).append('\t')
-                    .append(model.getValueAt(r, 3)).append('\t')
-                    .append(model.getValueAt(r, 4)).append('\t')
-                    .append(model.getValueAt(r, 5)).append('\n');
+        for (int r = 0; r < table.getRowCount(); r++) {
+            sb.append(table.getValueAt(r, 0)).append('\t')
+                    .append(table.getValueAt(r, 1)).append('\t')
+                    .append(table.getValueAt(r, 2)).append('\t')
+                    .append(table.getValueAt(r, 3)).append('\t')
+                    .append(table.getValueAt(r, 4)).append('\t')
+                    .append(table.getValueAt(r, 5)).append('\n');
         }
         Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(sb.toString()), null);
     }
