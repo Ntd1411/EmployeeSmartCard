@@ -468,6 +468,9 @@ public final class AccountPanel extends JPanel {
         name.setEditable(!isEdit);
         JPasswordField pass = new JPasswordField();
         JComboBox<AccountService.Role> role = new JComboBox<>(AccountService.Role.values());
+        if (!isEdit) {
+            role.setSelectedItem(AccountService.Role.USER);
+        }
         SearchableSelector<EmployeeLinkOption> empCombo = new SearchableSelector<>(
                 opt -> opt.employeeId == null ? "" : opt.employeeId,
                 EmployeeLinkOption::toString,
