@@ -80,7 +80,8 @@ public final class SqliteDatabase {
                     + "start_time TEXT NOT NULL, "
                     + "end_time TEXT NOT NULL, "
                     + "revoked INTEGER NOT NULL DEFAULT 0, "
-                    + "reason TEXT"
+                    + "reason TEXT, "
+                    + "effect TEXT NOT NULL DEFAULT 'ALLOW'"
                     + ")",
             "CREATE TABLE IF NOT EXISTS accounts ("
                     + "username TEXT PRIMARY KEY, "
@@ -145,8 +146,21 @@ public final class SqliteDatabase {
             for (String sql : ddl) {
                 st.execute(sql);
             }
+            ensureColumnExists(st, "temporary_grants", "effect", "TEXT NOT NULL DEFAULT 'ALLOW'");
         } catch (SQLException ex) {
             throw new IOException("Không thể khởi tạo CSDL SQLite tại " + dbFile + ": " + ex.getMessage(), ex);
+        }
+    }
+
+    private static void ensureColumnExists(Statement st, String table, String column, String definition)
+            throws SQLException {
+        try {
+            st.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        } catch (SQLException ex) {
+            String msg = ex.getMessage();
+            if (msg == null || !msg.toLowerCase().contains("duplicate column name")) {
+                throw ex;
+            }
         }
     }
 }

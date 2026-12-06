@@ -8,6 +8,12 @@ import java.util.Objects;
  */
 public final class TemporaryGrant {
 
+    /** Policy effect: ALLOW grants temporary access; DENY explicitly overrides permanent/temporary ALLOW. */
+    public enum Effect {
+        ALLOW,
+        DENY
+    }
+
     private final String grantId;
     private final String employeeId;
     private final String areaId;
@@ -15,18 +21,9 @@ public final class TemporaryGrant {
     private final LocalDateTime endTime;
     private final boolean revoked;
     private final String reason;
+    private final Effect effect;
 
-    /**
-     * Creates a temporary access grant.
-     *
-     * @param grantId unique grant identifier
-     * @param employeeId grantee employee identifier
-     * @param areaId permitted area identifier
-     * @param startTime inclusive start timestamp
-     * @param endTime inclusive end timestamp
-     * @param revoked whether the grant has been manually revoked
-     * @param reason grant purpose note
-     */
+    /** Creates a temporary ALLOW access grant (backward-compatible overload). */
     public TemporaryGrant(
             String grantId,
             String employeeId,
@@ -35,6 +32,19 @@ public final class TemporaryGrant {
             LocalDateTime endTime,
             boolean revoked,
             String reason) {
+        this(grantId, employeeId, areaId, startTime, endTime, revoked, reason, Effect.ALLOW);
+    }
+
+    /** Creates a temporary access exception with explicit ALLOW or DENY effect. */
+    public TemporaryGrant(
+            String grantId,
+            String employeeId,
+            String areaId,
+            LocalDateTime startTime,
+            LocalDateTime endTime,
+            boolean revoked,
+            String reason,
+            Effect effect) {
         this.grantId = Objects.requireNonNull(grantId, "grantId");
         this.employeeId = Objects.requireNonNull(employeeId, "employeeId");
         this.areaId = Objects.requireNonNull(areaId, "areaId");
@@ -45,6 +55,7 @@ public final class TemporaryGrant {
         }
         this.revoked = revoked;
         this.reason = reason == null ? "" : reason;
+        this.effect = effect == null ? Effect.ALLOW : effect;
     }
 
     public String getGrantId() {
@@ -73,6 +84,10 @@ public final class TemporaryGrant {
 
     public String getReason() {
         return reason;
+    }
+
+    public Effect getEffect() {
+        return effect;
     }
 
     /**

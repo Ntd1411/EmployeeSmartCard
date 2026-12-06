@@ -133,7 +133,19 @@ public class AccessControlService {
                     "Kiểm tra phía thẻ từ chối: " + gwResult.getMessage(), null);
         }
 
-        // Step 5: Permanent department/position access rules (US01)
+        // Step 5a: Explicit temporary DENY overrides all ALLOW rules (Explicit DENY > Permanent ALLOW > Temporary ALLOW > Default DENY)
+        List<TemporaryGrant> grants = policyProvider.findTemporaryGrants(empId, area.getAreaId());
+        for (TemporaryGrant grant : grants) {
+            if (grant.getEffect() == TemporaryGrant.Effect.DENY && grant.isActiveAt(effectiveTime)) {
+                String suffix = grant.getReason().isBlank() ? "" : " — Lý do: " + grant.getReason();
+                return recordLog(normalizedCardId, empId, area.getAreaId(), effectiveTime,
+                        AccessDecision.DENY, AccessReasonCode.TEMPORARY_ACCESS_DENIED,
+                        "Từ chối ra vào " + area.getAreaName() + " theo ngoại lệ cấm tạm thời (" + grant.getGrantId() + ")" + suffix,
+                        grant.getGrantId());
+            }
+        }
+
+        // Step 5b: Permanent department/position ALLOW rules (US01)
         List<AccessRule> permanentRules = policyProvider.findPermanentRules(area.getAreaId());
         for (AccessRule rule : permanentRules) {
             if (rule.matches(employee)) {
@@ -144,12 +156,14 @@ public class AccessControlService {
             }
         }
 
-        // Step 6: Temporary grants (US02)
-        List<TemporaryGrant> grants = policyProvider.findTemporaryGrants(empId, area.getAreaId());
+        // Step 6: Temporary ALLOW grants (US02)
         boolean hasExpiredGrant = false;
         boolean hasFutureGrant = false;
 
         for (TemporaryGrant grant : grants) {
+            if (grant.getEffect() != TemporaryGrant.Effect.ALLOW) {
+                continue;
+            }
             if (grant.isActiveAt(effectiveTime)) {
                 return recordLog(normalizedCardId, empId, area.getAreaId(), effectiveTime,
                         AccessDecision.ALLOW, AccessReasonCode.TEMPORARY_GRANT_VALID,
