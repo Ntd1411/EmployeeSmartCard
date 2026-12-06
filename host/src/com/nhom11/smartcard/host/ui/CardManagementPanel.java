@@ -26,6 +26,7 @@ import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -58,12 +59,14 @@ public final class CardManagementPanel extends JPanel {
     private final JTextField searchField = new JTextField(16);
     private final JComboBox<String> statusFilterCombo = new JComboBox<>(
             new String[] { "Tất cả trạng thái", "ACTIVE", "LOCKED", "REVOKED" });
+    private final JCheckBox showRevokedBox = new JCheckBox("Hiện thẻ đã thu hồi", false);
     private final JPanel adminFilterBar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
     private final JPanel adminActionBar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
     private final JButton issueBtn = new JButton("Cấp thẻ mới");
     private final JButton lockBtn = new JButton("Khóa thẻ");
     private final JButton unlockBtn = new JButton("Mở khóa thẻ");
     private final JButton revokeBtn = new JButton("Thu hồi thẻ");
+    private final JButton deleteCardBtn = new JButton("Xóa thẻ đã thu hồi");
     private final JButton adminResetPinBtn = new JButton("Đặt lại PIN (Admin)");
 
     private final JButton verifyPinBtn = new JButton("Xác thực PIN");
@@ -71,7 +74,7 @@ public final class CardManagementPanel extends JPanel {
     private final JButton lockSessionBtn = new JButton("Khóa phiên thẻ");
 
     private final DefaultTableModel cardTableModel = UiTheme.readOnlyTableModel(
-            "Mã thẻ", "Mã NV", "Họ tên", "Phòng ban", "Chức vụ", "Trạng thái", "PIN", "AES/RSA", "Ngày cấp");
+            "Mã thẻ", "Nhân viên", "Trạng thái", "PIN", "AES/RSA", "Ngày cấp");
     private final JTable cardTable = new JTable(cardTableModel);
 
     private final DefaultTableModel logTableModel = UiTheme.readOnlyTableModel(
@@ -79,7 +82,6 @@ public final class CardManagementPanel extends JPanel {
     private final JTable logTable = new JTable(logTableModel);
 
     private final SmartCardVisualPanel cardVisual = new SmartCardVisualPanel();
-    private final JLabel selectedSummaryLabel = new JLabel("Chưa chọn thẻ.");
     private final JLabel statusBanner = new JLabel("Sẵn sàng quản lý thẻ nhân viên.");
     private final EmployeePhotoWidget photoWidget;
 
@@ -171,6 +173,10 @@ public final class CardManagementPanel extends JPanel {
                     continue;
                 }
             } else {
+                boolean showRevoked = showRevokedBox.isSelected() || "REVOKED".equals(statusFilter);
+                if (!showRevoked && vc.getStatus() == CardStatus.REVOKED) {
+                    continue;
+                }
                 if (statusFilter != null && !"Tất cả trạng thái".equals(statusFilter)
                         && !vc.getStatus().name().equals(statusFilter)) {
                     continue;
@@ -195,17 +201,15 @@ public final class CardManagementPanel extends JPanel {
                 int tries = sec != null ? sec.getPinTriesRemaining() : CardIssuanceService.DEFAULT_PIN_TRIES;
                 pinLabel = (vc.isPinVerified() ? "Đã xác thực" : "Chưa xác thực") + " (" + tries + "/3)";
             }
-            String cryptoLabel = vc.isCryptoVerified() ? "Đã xác minh" : "Chưa xác minh";
+            String cryptoLabel = vc.isCryptoVerified() ? "Hợp lệ" : "Chưa xác minh";
+            String empDisplay = vc.getEmployeeId() + (emp != null ? " — " + emp.getFullName() : "");
             cardTableModel.addRow(new Object[] {
                     vc.getCardId(),
-                    vc.getEmployeeId(),
-                    emp != null ? emp.getFullName() : "-",
-                    emp != null ? emp.getDepartment() : "-",
-                    emp != null ? emp.getPosition() : "-",
+                    empDisplay,
                     vc.getStatus().name(),
                     pinLabel,
                     cryptoLabel,
-                    vc.getIssuedAt().format(UiTheme.DATE_TIME_FMT)
+                    vc.getIssuedAt().format(UiTheme.DATE_FMT)
             });
         }
 
@@ -239,17 +243,16 @@ public final class CardManagementPanel extends JPanel {
     }
 
     private JPanel buildToolbar() {
-        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        card.add(UiTheme.createSectionHeader(
-                "Quản lý Thẻ thông minh & Mã PIN",
-                "Cấp phát thẻ, theo dõi vòng đời (ACTIVE / LOCKED / REVOKED) và xác thực PIN"), BorderLayout.NORTH);
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        card.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        card.add(UiTheme.createSectionHeader("Quản lý Thẻ thông minh & Mã PIN", null), BorderLayout.NORTH);
 
         JPanel bars = new JPanel();
         bars.setLayout(new BoxLayout(bars, BoxLayout.Y_AXIS));
         bars.setOpaque(false);
 
-        UiTheme.styleField(searchField, 180);
-        UiTheme.styleField(statusFilterCombo, 150);
+        UiTheme.styleField(searchField, 165);
+        UiTheme.styleField(statusFilterCombo, 138);
 
         adminFilterBar.setOpaque(false);
         adminFilterBar.add(new JLabel("Tìm kiếm:"));
@@ -263,6 +266,15 @@ public final class CardManagementPanel extends JPanel {
         adminFilterBar.add(new JLabel("Trạng thái:"));
         statusFilterCombo.addActionListener(e -> refreshData());
         adminFilterBar.add(statusFilterCombo);
+        showRevokedBox.setOpaque(false);
+        showRevokedBox.setToolTipText("Bỏ chọn để ẩn các thẻ đã thu hồi (REVOKED) giúp danh sách gọn hơn");
+        showRevokedBox.addActionListener(e -> refreshData());
+        adminFilterBar.add(showRevokedBox);
+
+        JButton refreshBtn = new JButton("Làm mới");
+        UiTheme.styleSecondaryButton(refreshBtn);
+        refreshBtn.addActionListener(e -> refreshData());
+        adminFilterBar.add(refreshBtn);
 
         UiTheme.stylePrimaryButton(issueBtn);
         issueBtn.addActionListener(e -> handleIssueCard());
@@ -272,42 +284,45 @@ public final class CardManagementPanel extends JPanel {
         unlockBtn.addActionListener(e -> handleLifecycleChange(CardStatus.ACTIVE));
         UiTheme.styleDangerButton(revokeBtn);
         revokeBtn.addActionListener(e -> handleLifecycleChange(CardStatus.REVOKED));
+        UiTheme.styleDangerButton(deleteCardBtn);
+        deleteCardBtn.setToolTipText("Xóa vĩnh viễn thẻ đã REVOKED cùng hồ sơ mật mã & ảnh thẻ");
+        deleteCardBtn.addActionListener(e -> handleDeleteRevokedCard());
         UiTheme.styleSecondaryButton(adminResetPinBtn);
         adminResetPinBtn.addActionListener(e -> handleAdminResetPin());
 
         adminActionBar.setOpaque(false);
-        // CRUD + increasing danger order: Create -> Restore -> Update -> Lock -> Revoke
+        // CRUD + increasing danger order: Create -> Restore -> Update -> Lock -> Revoke -> Delete
         adminActionBar.add(issueBtn);
         adminActionBar.add(unlockBtn);
         adminActionBar.add(adminResetPinBtn);
         adminActionBar.add(lockBtn);
         adminActionBar.add(revokeBtn);
+        adminActionBar.add(deleteCardBtn);
 
-        JPanel userPinBar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
-        userPinBar.setOpaque(false);
         UiTheme.stylePrimaryButton(verifyPinBtn);
         verifyPinBtn.addActionListener(e -> handleVerifyPin());
         UiTheme.styleSecondaryButton(changePinBtn);
         changePinBtn.addActionListener(e -> handleChangePin());
         UiTheme.styleWarningButton(lockSessionBtn);
         lockSessionBtn.addActionListener(e -> handleLockSession());
-        JButton refreshBtn = new JButton("Làm mới");
-        UiTheme.styleSecondaryButton(refreshBtn);
-        refreshBtn.addActionListener(e -> refreshData());
-        userPinBar.add(verifyPinBtn);
-        userPinBar.add(refreshBtn);
-        userPinBar.add(changePinBtn);
-        userPinBar.add(lockSessionBtn);
+
+        // Merge PIN actions onto the same action strip for ADMIN so toolbar stays a clean 2-row layout
+        JPanel combinedActionBar = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 6, 4));
+        combinedActionBar.setOpaque(false);
+        combinedActionBar.add(adminActionBar);
+        combinedActionBar.add(verifyPinBtn);
+        combinedActionBar.add(changePinBtn);
+        combinedActionBar.add(lockSessionBtn);
 
         bars.add(adminFilterBar);
-        bars.add(adminActionBar);
-        bars.add(userPinBar);
+        bars.add(combinedActionBar);
         card.add(bars, BorderLayout.CENTER);
         return card;
     }
 
     private JSplitPane buildMainArea() {
         UiTheme.styleTable(cardTable);
+        UiTheme.applyColumnWidths(cardTable, 78, 175, 86, 130, 105, 90);
         cardTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         UiTheme.enableTableSorting(cardTable, 0, SortOrder.ASCENDING);
         cardTable.getSelectionModel().addListSelectionListener(e -> {
@@ -322,6 +337,7 @@ public final class CardManagementPanel extends JPanel {
 
         UiTheme.styleTable(logTable);
         UiTheme.enableTableSorting(logTable, 0, SortOrder.DESCENDING, "Chi tiết");
+        UiTheme.applyColumnWidths(logTable, 135, 75, 100, 82, 220);
         JPanel logCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
         logCard.add(UiTheme.createSectionHeader("Nhật ký xác thực PIN & cấp thẻ gần đây", null), BorderLayout.NORTH);
         JScrollPane logScroll = UiTheme.createTableScrollPane(logTable, 10);
@@ -332,28 +348,19 @@ public final class CardManagementPanel extends JPanel {
         leftStack.add(cardListCard, BorderLayout.NORTH);
         leftStack.add(logCard, BorderLayout.CENTER);
 
-        JPanel rightCol = new JPanel();
-        rightCol.setLayout(new BoxLayout(rightCol, BoxLayout.Y_AXIS));
+        JPanel rightCol = new JPanel(new BorderLayout(0, 10));
         rightCol.setOpaque(false);
-        rightCol.setMinimumSize(new Dimension(360, 0));
+        rightCol.setPreferredSize(new Dimension(390, 0));
 
         JPanel visualCardBox = UiTheme.createCardPanel(new BorderLayout(0, 4));
         visualCardBox.add(UiTheme.createCardPreviewHeader("Xem trước thẻ thông minh", cardVisual), BorderLayout.NORTH);
         visualCardBox.add(cardVisual, BorderLayout.CENTER);
+        rightCol.add(visualCardBox, BorderLayout.NORTH);
 
-        JPanel detailBox = UiTheme.createCardPanel(new BorderLayout(0, 6));
-        detailBox.add(UiTheme.createSectionHeader("Chi tiết thẻ đang chọn", null), BorderLayout.NORTH);
-        selectedSummaryLabel.setForeground(UiTheme.TEXT_PRIMARY);
-        detailBox.add(selectedSummaryLabel, BorderLayout.CENTER);
-
-        rightCol.add(visualCardBox);
-        rightCol.add(Box.createVerticalStrut(10));
-        rightCol.add(detailBox);
         if (photoWidget != null) {
-            rightCol.add(Box.createVerticalStrut(10));
             JPanel photoCard = UiTheme.createCardPanel(new BorderLayout());
             photoCard.add(photoWidget, BorderLayout.CENTER);
-            rightCol.add(photoCard);
+            rightCol.add(photoCard, BorderLayout.CENTER);
         }
 
         JPanel rightWrap = new JPanel(new BorderLayout());
@@ -384,11 +391,11 @@ public final class CardManagementPanel extends JPanel {
         lockBtn.setEnabled(adminScope && hasSelection);
         unlockBtn.setEnabled(adminScope && hasSelection);
         revokeBtn.setEnabled(adminScope && hasSelection);
+        deleteCardBtn.setEnabled(adminScope && hasSelection && selected.getCard().getStatus() == CardStatus.REVOKED);
         adminResetPinBtn.setEnabled(adminScope && hasSelection);
 
         if (selected == null) {
             cardVisual.setCard(null, null, (byte[]) null);
-            selectedSummaryLabel.setText("<html><i>Không có thẻ nào phù hợp.</i></html>");
             if (photoWidget != null) {
                 photoWidget.setTargetCard(null, false);
             }
@@ -398,24 +405,8 @@ public final class CardManagementPanel extends JPanel {
 
         VirtualCard vc = selected.getCard();
         Employee emp = selected.getEmployee();
-        CardSecurityProfile sec = selected.getSecurityProfile();
         cardVisual.setCard(emp, vc, photoService);
 
-        String pinState = (sec != null && sec.isPinLocked())
-                ? "<font color='#B91C1C'>Bị khóa (0/3)</font>"
-                : (vc.isPinVerified() ? "<font color='#15803D'>Đã xác thực</font>" : "Chưa xác thực")
-                        + " (" + (sec != null ? sec.getPinTriesRemaining() : 3) + "/3)";
-        String cryptoState = vc.isCryptoVerified()
-                ? "<font color='#15803D'>Hợp lệ</font>"
-                : "Chưa xác minh";
-        selectedSummaryLabel.setText("<html>"
-                + "<b>Mã thẻ:</b> " + vc.getCardId() + "<br/>"
-                + "<b>Nhân viên:</b> " + vc.getEmployeeId() + (emp != null ? " — " + emp.getFullName() : "") + "<br/>"
-                + "<b>Đơn vị:</b> " + (emp != null ? emp.getDepartment() + " / " + emp.getPosition() : "-") + "<br/>"
-                + "<b>Trạng thái thẻ:</b> " + vc.getStatus() + "<br/>"
-                + "<b>Trạng thái PIN:</b> " + pinState + "<br/>"
-                + "<b>AES / RSA:</b> " + cryptoState
-                + "</html>");
         if (photoWidget != null) {
             photoWidget.setTargetCard(vc.getCardId(), adminScope);
         }
@@ -581,6 +572,39 @@ public final class CardManagementPanel extends JPanel {
                     "Đã cập nhật trạng thái thẻ " + cardId + " → " + targetStatus + ".");
         } catch (Exception ex) {
             UiTheme.setBanner(statusBanner, false, ex.getMessage());
+        }
+    }
+
+    private void handleDeleteRevokedCard() {
+        String cardId = getSelectedCardIdRaw();
+        if (cardId == null) {
+            return;
+        }
+        int confirm = JOptionPane.showConfirmDialog(
+                this,
+                "Xóa vĩnh viễn thẻ đã thu hồi " + cardId + "?\n"
+                        + "Hồ sơ mật mã (AES/RSA) và ảnh gắn thẻ sẽ bị xóa khỏi CSDL; "
+                        + "lịch sử chấm công và ra vào trước đây vẫn được giữ để kiểm toán.",
+                "Xác nhận xóa thẻ đã thu hồi",
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            issuanceService.deleteRevokedCard(cardId);
+            refreshData();
+            onCardsChanged.run();
+            UiTheme.setBanner(statusBanner, true,
+                    "Đã xóa vĩnh viễn thẻ đã thu hồi " + cardId + ".");
+            ToastManager.show(this, ToastManager.Type.SUCCESS,
+                    "Đã xóa thẻ " + cardId,
+                    "Thẻ đã thu hồi cùng hồ sơ mật mã và ảnh gắn thẻ đã được xóa.");
+        } catch (Exception ex) {
+            UiTheme.setBanner(statusBanner, false, ex.getMessage());
+            ToastManager.show(this, ToastManager.Type.ERROR,
+                    "Không thể xóa thẻ",
+                    ex.getMessage());
         }
     }
 

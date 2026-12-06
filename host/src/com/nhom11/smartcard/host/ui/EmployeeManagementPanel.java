@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -46,6 +47,7 @@ public final class EmployeeManagementPanel extends JPanel {
     private final Runnable onEmployeesChanged;
     private final Supplier<List<String>> departmentsSupplier;
     private final Supplier<List<String>> positionsSupplier;
+    private final Consumer<String> onEmployeeIdentityUpdated;
 
     private final JTextField searchField = new JTextField(18);
     private final JComboBox<String> statusFilterCombo = new JComboBox<>(
@@ -78,7 +80,7 @@ public final class EmployeeManagementPanel extends JPanel {
             CardPhotoService photoService,
             Runnable onGatewayActivity,
             Runnable onEmployeesChanged) {
-        this(employeeService, cardProvider, photoService, onGatewayActivity, onEmployeesChanged, null, null);
+        this(employeeService, cardProvider, photoService, onGatewayActivity, onEmployeesChanged, null, null, null);
     }
 
     public EmployeeManagementPanel(
@@ -87,12 +89,25 @@ public final class EmployeeManagementPanel extends JPanel {
             CardPhotoService photoService,
             Runnable onGatewayActivity,
             Runnable onEmployeesChanged,
+            Consumer<String> onEmployeeIdentityUpdated) {
+        this(employeeService, cardProvider, photoService, onGatewayActivity, onEmployeesChanged,
+                onEmployeeIdentityUpdated, null, null);
+    }
+
+    public EmployeeManagementPanel(
+            EmployeeManagementService employeeService,
+            VirtualCardProvider cardProvider,
+            CardPhotoService photoService,
+            Runnable onGatewayActivity,
+            Runnable onEmployeesChanged,
+            Consumer<String> onEmployeeIdentityUpdated,
             Supplier<List<String>> departmentsSupplier,
             Supplier<List<String>> positionsSupplier) {
         this.employeeService = employeeService;
         this.cardProvider = cardProvider;
         this.photoService = photoService;
         this.onEmployeesChanged = onEmployeesChanged;
+        this.onEmployeeIdentityUpdated = onEmployeeIdentityUpdated;
         this.departmentsSupplier = departmentsSupplier;
         this.positionsSupplier = positionsSupplier;
         this.photoWidget = photoService != null
@@ -177,16 +192,14 @@ public final class EmployeeManagementPanel extends JPanel {
 
     private JPanel buildToolbar() {
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
-        card.add(UiTheme.createSectionHeader(
-                "Quản lý hồ sơ nhân viên",
-                "Tìm kiếm, thêm mới, chỉnh sửa thông tin và quản lý trạng thái làm việc"), BorderLayout.NORTH);
+        card.add(UiTheme.createSectionHeader("Quản lý hồ sơ nhân viên", null), BorderLayout.NORTH);
 
         JPanel wrapper = new JPanel();
         wrapper.setLayout(new BoxLayout(wrapper, BoxLayout.Y_AXIS));
         wrapper.setOpaque(false);
 
-        UiTheme.styleField(searchField, 190);
-        UiTheme.styleField(statusFilterCombo, 160);
+        UiTheme.styleField(searchField, 185);
+        UiTheme.styleField(statusFilterCombo, 150);
 
         JPanel searchRow = new JPanel(UiTheme.createWrapLayout(FlowLayout.LEFT, 8, 4));
         searchRow.setOpaque(false);
@@ -243,6 +256,7 @@ public final class EmployeeManagementPanel extends JPanel {
 
     private JSplitPane buildCenterArea() {
         UiTheme.styleTable(table);
+        UiTheme.applyColumnWidths(table, 72, 150, 100, 118, 112, 165);
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         UiTheme.enableTableSorting(table, 0, SortOrder.ASCENDING);
         table.getSelectionModel().addListSelectionListener(e -> {
@@ -255,13 +269,12 @@ public final class EmployeeManagementPanel extends JPanel {
         JScrollPane tableScroll = UiTheme.createTableScrollPane(table, 10);
         tableCard.add(tableScroll, BorderLayout.CENTER);
 
-        JPanel rightPanel = new JPanel();
-        rightPanel.setLayout(new BoxLayout(rightPanel, BoxLayout.Y_AXIS));
-        rightPanel.setOpaque(false);
-        rightPanel.setMinimumSize(new Dimension(340, 0));
+        JPanel rightPanel = UiTheme.createCardPanel(new BorderLayout(0, 12));
+        rightPanel.setPreferredSize(new Dimension(370, 0));
 
-        JPanel infoCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        infoCard.add(UiTheme.createSectionHeader("Chi tiết hồ sơ nhân viên", null), BorderLayout.NORTH);
+        JPanel infoSection = new JPanel(new BorderLayout(0, 8));
+        infoSection.setOpaque(false);
+        infoSection.add(UiTheme.createSectionHeader("Chi tiết hồ sơ nhân viên", null), BorderLayout.NORTH);
         JPanel infoGrid = new JPanel(new GridBagLayout());
         infoGrid.setOpaque(false);
         GridBagConstraints gbc = new GridBagConstraints();
@@ -275,16 +288,11 @@ public final class EmployeeManagementPanel extends JPanel {
         addDetailRow(infoGrid, gbc, 3, "Chức vụ:", detailPosLabel);
         addDetailRow(infoGrid, gbc, 4, "Trạng thái:", detailStatusLabel);
         addDetailRow(infoGrid, gbc, 5, "Thẻ gắn kết:", detailCardLabel);
-        infoCard.add(infoGrid, BorderLayout.CENTER);
-        infoCard.setAlignmentX(LEFT_ALIGNMENT);
+        infoSection.add(infoGrid, BorderLayout.CENTER);
 
-        rightPanel.add(infoCard);
+        rightPanel.add(infoSection, BorderLayout.NORTH);
         if (photoWidget != null) {
-            rightPanel.add(Box.createVerticalStrut(10));
-            JPanel photoCard = UiTheme.createCardPanel(new BorderLayout());
-            photoCard.add(photoWidget, BorderLayout.CENTER);
-            photoCard.setAlignmentX(LEFT_ALIGNMENT);
-            rightPanel.add(photoCard);
+            rightPanel.add(photoWidget, BorderLayout.CENTER);
         }
 
         JPanel rightWrap = new JPanel(new BorderLayout());
@@ -292,7 +300,7 @@ public final class EmployeeManagementPanel extends JPanel {
         rightWrap.add(rightPanel, BorderLayout.NORTH);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, tableCard, rightWrap);
-        split.setResizeWeight(0.60);
+        split.setResizeWeight(0.64);
         split.setOpaque(false);
         split.setBorder(null);
         return split;
@@ -411,9 +419,12 @@ public final class EmployeeManagementPanel extends JPanel {
             onEmployeesChanged.run();
 
             if (isEdit && identityFieldsChanged && employeeService.hasAnyCard(saved.getEmployeeId())) {
+                if (onEmployeeIdentityUpdated != null) {
+                    onEmployeeIdentityUpdated.accept(saved.getEmployeeId());
+                }
                 UiTheme.setBanner(statusBanner, true,
                         "Đã cập nhật " + saved.getEmployeeId()
-                                + ". Lưu ý: Nhân viên đã có thẻ — vào tab US09 · Bảo mật AES/RSA để đồng bộ lại lên thẻ.");
+                                + " (có thể đồng bộ mã hóa lại dữ liệu lên thẻ).");
             } else {
                 UiTheme.setBanner(statusBanner, true,
                         (isEdit ? "Đã cập nhật hồ sơ nhân viên: " : "Đã thêm nhân viên mới: ")

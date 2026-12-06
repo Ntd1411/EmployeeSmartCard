@@ -55,9 +55,11 @@ public final class SecuritySimulationPanel extends JPanel {
             "Thời điểm", "Mã thẻ", "Thao tác", "Kết quả", "Chi tiết");
     private final JTable logTable = new JTable(logTableModel);
     private final JLabel statusBanner = new JLabel("Chọn thẻ, nhập PIN đã xác thực và nhấn 'Xác minh AES & RSA'.");
+    private final CryptoFlowStripPanel cryptoFlowStrip = new CryptoFlowStripPanel();
 
     private boolean adminScope = true;
     private String restrictedEmployeeId = null;
+    private String lastInspectedCardId = null;
 
     public SecuritySimulationPanel(
             EmployeeProvider employeeProvider,
@@ -125,10 +127,9 @@ public final class SecuritySimulationPanel extends JPanel {
     }
 
     private JPanel buildControlPanel() {
-        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        card.add(UiTheme.createSectionHeader(
-                "Bảo mật thẻ bằng AES-GCM & RSA-2048",
-                "Xác minh toàn vẹn dữ liệu hồ sơ trên thẻ và mô phỏng các tình huống tấn công giả mạo"), BorderLayout.NORTH);
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 6));
+        card.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 14));
+        card.add(UiTheme.createSectionHeader("Bảo mật thẻ AES-128 & RSA-1024", null), BorderLayout.NORTH);
 
         JPanel wrapper = new JPanel();
         wrapper.setLayout(new BoxLayout(wrapper, BoxLayout.Y_AXIS));
@@ -205,7 +206,9 @@ public final class SecuritySimulationPanel extends JPanel {
         topDetails.setOpaque(false);
 
         JPanel inspCard = UiTheme.createCardPanel(new BorderLayout(0, 4));
-        inspCard.add(UiTheme.createSectionHeader("Thông số mật mã lưu trên thẻ & Host", null), BorderLayout.NORTH);
+        inspCard.add(UiTheme.createSectionHeader(
+                "Dữ liệu mã hóa lưu trên Chip / Thẻ",
+                "Ciphertext AES & Public Key RSA đã đăng ký"), BorderLayout.NORTH);
         inspectionLabel.setVerticalAlignment(javax.swing.SwingConstants.TOP);
         JScrollPane inspScroll = new JScrollPane(inspectionLabel);
         inspScroll.setBorder(null);
@@ -214,7 +217,9 @@ public final class SecuritySimulationPanel extends JPanel {
         inspCard.add(inspScroll, BorderLayout.CENTER);
 
         JPanel decCard = UiTheme.createCardPanel(new BorderLayout(0, 4));
-        decCard.add(UiTheme.createSectionHeader("Kết quả giải mã AES & Challenge-Response RSA", null), BorderLayout.NORTH);
+        decCard.add(UiTheme.createSectionHeader(
+                "Giải mã Plaintext & Xác thực RSA Challenge-Response",
+                "Đối chiếu chữ ký RSA và dữ liệu giải mã sau khi xác thực PIN"), BorderLayout.NORTH);
         decryptedLabel.setVerticalAlignment(javax.swing.SwingConstants.TOP);
         JScrollPane decScroll = new JScrollPane(decryptedLabel);
         decScroll.setBorder(null);
@@ -224,28 +229,47 @@ public final class SecuritySimulationPanel extends JPanel {
 
         topDetails.add(inspCard);
         topDetails.add(decCard);
-        topDetails.setPreferredSize(new Dimension(900, 190));
+        topDetails.setPreferredSize(new Dimension(900, 152));
 
         UiTheme.styleTable(logTable);
         UiTheme.enableTableSorting(logTable, 0, SortOrder.DESCENDING, "Chi tiết");
+        UiTheme.applyColumnWidths(logTable, 140, 88, 130, 96, 440);
         JPanel logCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
         logCard.add(UiTheme.createSectionHeader("Nhật ký kiểm tra bảo mật AES/RSA & phát hiện giả mạo", null), BorderLayout.NORTH);
         JScrollPane logScroll = UiTheme.createTableScrollPane(logTable, 10);
         logCard.add(logScroll, BorderLayout.CENTER);
 
-        stack.add(topDetails, BorderLayout.NORTH);
+        stack.add(centerTopWithPipeline(topDetails), BorderLayout.NORTH);
         stack.add(logCard, BorderLayout.CENTER);
         return stack;
+    }
+
+    private JPanel centerTopWithPipeline(JPanel topDetails) {
+        JPanel flowCard = UiTheme.createCardPanel(new BorderLayout(0, 4));
+        flowCard.setBorder(BorderFactory.createEmptyBorder(10, 14, 8, 14));
+        flowCard.add(cryptoFlowStrip, BorderLayout.CENTER);
+
+        JPanel wrapper = new JPanel(new BorderLayout(0, 10));
+        wrapper.setOpaque(false);
+        wrapper.add(flowCard, BorderLayout.NORTH);
+        wrapper.add(topDetails, BorderLayout.CENTER);
+        return wrapper;
     }
 
     private void updateInspectionView() {
         CardOption opt = (CardOption) cardCombo.getSelectedItem();
         if (opt == null) {
+            lastInspectedCardId = null;
+            cryptoFlowStrip.reset();
             inspectionLabel.setText("<html><i>Không có thẻ khả dụng.</i></html>");
             logTableModel.setRowCount(0);
             return;
         }
         String cardId = opt.card.getCardId();
+        if (!cardId.equals(lastInspectedCardId)) {
+            lastInspectedCardId = cardId;
+            cryptoFlowStrip.reset();
+        }
         var viewOpt = cryptoService.inspectCard(cardId);
         if (viewOpt.isEmpty()) {
             inspectionLabel.setText("<html><i>Thẻ " + cardId + " chưa có hồ sơ bảo mật.</i></html>");
@@ -375,15 +399,28 @@ public final class SecuritySimulationPanel extends JPanel {
     }
 
     private void renderResult(CardCryptoService.CryptoVerificationResult res) {
+        cryptoFlowStrip.animateFromResult(res);
+        ToastManager.show(
+                this,
+                res.isSuccess() ? ToastManager.Type.SUCCESS : ToastManager.Type.ERROR,
+                res.isSuccess() ? "Xác minh AES/RSA thành công" : "Cảnh báo bảo mật thẻ",
+                res.getMessage());
         if (res.isSuccess()) {
             AesCardCipher.CardProfilePayload p = res.getDecryptedPayload();
+            String modePill = res.isVerifiedOnChip()
+                    ? "<span style='background:#DCFCE7;color:#15803D;padding:2px 6px;'><b>THỰC THI TRỰC TIẾP TRÊN CHIP JCSL</b></span>"
+                    : "<span style='background:#EFF6FF;color:#1D4ED8;padding:2px 6px;'><b>CHẾ ĐỘ THẺ ẢO NỘI BỘ</b></span>";
+            String chipCtLine = (res.getChipCiphertextPreview() != null && !"-".equals(res.getChipCiphertextPreview()))
+                    ? "<b>Ciphertext AES trên Chip:</b> <code>" + res.getChipCiphertextPreview() + "</code><br/>"
+                    : "";
             String syncWarning = res.isProfileOutOfSync()
                     ? "<br/><font color='#B45309'><b>Cảnh báo đồng bộ:</b> Hồ sơ nhân sự (US05) đã thay đổi sau lần mã hóa gần nhất.</font>"
                     : "";
             decryptedLabel.setText("<html>"
-                    + "<font color='#15803D'><b>XÁC MINH THÀNH CÔNG</b></font><br/>"
+                    + modePill + "<br/>"
                     + "<b>Hồ sơ giải mã AES:</b> " + p.getEmployeeId() + " — " + p.getFullName()
                     + " (" + p.getDepartment() + " / " + p.getPosition() + ")<br/>"
+                    + chipCtLine
                     + "<b>Challenge Nonce:</b> <code>" + res.getChallengeHex() + "</code><br/>"
                     + "<b>RSA Signature:</b> <code>" + res.getSignatureHex() + "</code>"
                     + syncWarning
