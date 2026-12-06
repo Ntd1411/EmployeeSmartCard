@@ -131,7 +131,8 @@ public final class FileAccessPolicyProvider implements ManageableAccessPolicyPro
         }
         for (TemporaryGrant g : gs) {
             lines.add(String.join("\t", "G", enc(g.getGrantId()), enc(g.getEmployeeId()), enc(g.getAreaId()),
-                    g.getStartTime().toString(), g.getEndTime().toString(), Boolean.toString(g.isRevoked()), enc(g.getReason())));
+                    g.getStartTime().toString(), g.getEndTime().toString(), Boolean.toString(g.isRevoked()),
+                    enc(g.getReason()), g.getEffect().name()));
         }
         Path parent = file.getParent();
         Files.createDirectories(parent);
@@ -158,9 +159,12 @@ public final class FileAccessPolicyProvider implements ManageableAccessPolicyPro
                 if (p.length == 7 && p[0].equals("R")) {
                     rs.add(new AccessRule(dec(p[1]), dec(p[2]), dec(p[3]), dec(p[4]),
                             AccessRule.MatchMode.valueOf(p[5]), parseBoolean(p[6])));
-                } else if (p.length == 8 && p[0].equals("G")) {
+                } else if ((p.length == 8 || p.length == 9) && p[0].equals("G")) {
+                    TemporaryGrant.Effect effect = p.length == 9
+                            ? TemporaryGrant.Effect.valueOf(p[8])
+                            : TemporaryGrant.Effect.ALLOW;
                     gs.add(new TemporaryGrant(dec(p[1]), dec(p[2]), dec(p[3]), LocalDateTime.parse(p[4]),
-                            LocalDateTime.parse(p[5]), parseBoolean(p[6]), dec(p[7])));
+                            LocalDateTime.parse(p[5]), parseBoolean(p[6]), dec(p[7]), effect));
                 } else {
                     throw new IllegalArgumentException("row " + (i + 1) + " invalid");
                 }

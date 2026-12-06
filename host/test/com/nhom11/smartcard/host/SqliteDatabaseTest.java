@@ -92,9 +92,12 @@ public final class SqliteDatabaseTest {
         policies.saveRule(new AccessRule("R-1", "AREA-LAB", "Ky thuat", null, AccessRule.MatchMode.DEPARTMENT_OR_POSITION, true));
         LocalDateTime t0 = LocalDateTime.of(2026, 11, 30, 8, 0);
         policies.saveGrant(new TemporaryGrant("G-1", "EMP002", "AREA-LAB", t0, t0.plusHours(4), false, "Ho tro"));
+        policies.saveGrant(new TemporaryGrant("G-2", "EMP001", "AREA-LAB", t0, t0.plusHours(2), false, "Tam cam", TemporaryGrant.Effect.DENY));
         SqliteAccessPolicyProvider policiesReload = new SqliteAccessPolicyProvider(db, employees, null, accounts::requireAdmin);
-        check(policiesReload.listRules().size() == 1 && policiesReload.listGrants().size() == 1,
+        check(policiesReload.listRules().size() == 1 && policiesReload.listGrants().size() == 2,
                 "rules & temporary grants persisted in SQLite");
+        TemporaryGrant denyGrant = policiesReload.findTemporaryGrants("EMP001", "AREA-LAB").get(0);
+        check(denyGrant.getEffect() == TemporaryGrant.Effect.DENY, "DENY effect persisted in SQLite");
 
         // 6. Attendance records (US10-11, US13) & Access logs (US12)
         SqliteAttendanceRepository attRepo = new SqliteAttendanceRepository(db);
@@ -106,7 +109,18 @@ public final class SqliteDatabaseTest {
         SqliteAccessLogRepository logRepo = new SqliteAccessLogRepository(db);
         logRepo.save(new AccessAttemptLog("LOG-1", "CARD-001", "EMP001", "AREA-LAB", t0,
                 AccessDecision.ALLOW, AccessReasonCode.PERMANENT_ROLE_MATCH, "OK", "R-1"));
-        check(logRepo.findAll().size() == 1, "access logs persisted in SQLite");
+        logRepo.save(new AccessAttemptLog("LOG-2", "CARD-001", "EMP001", "AREA-LAB", t0.plusMinutes(5),
+                AccessDecision.DENY, AccessReasonCode.TEMPORARY_ACCESS_DENIED, "Blocked", "G-2"));
+        try (var conn = db.openConnection(); var st = conn.createStatement()) {
+            st.execute("INSERT INTO access_logs(log_id, card_id, employee_id, area_id, attempt_time, decision, reason_code, reason_detail, matched_rule_id) "
+                    + "VALUES ('LOG-LEGACY', 'CARD-001', 'EMP001', 'AREA-LAB', '2026-11-30T08:10:00', 'DENY', 'UNKNOWN_LEGACY_CODE', 'legacy', NULL)");
+        }
+        var allLogs = logRepo.findAll();
+        check(allLogs.size() == 3, "access logs persisted in SQLite");
+        check(allLogs.get(1).getReasonCode() == AccessReasonCode.TEMPORARY_ACCESS_DENIED,
+                "TEMPORARY_ACCESS_DENIED read cleanly from SQLite");
+        check(allLogs.get(2).getReasonCode() == AccessReasonCode.NO_PERMISSION,
+                "unknown legacy reason_code falls back to NO_PERMISSION");
 
         System.out.println("SqliteDatabaseTest: " + checks + " checks passed.");
     }

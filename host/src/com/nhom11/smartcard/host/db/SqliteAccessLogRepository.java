@@ -62,7 +62,7 @@ public final class SqliteAccessLogRepository implements AccessLogRepository {
                         rs.getString("area_id"),
                         LocalDateTime.parse(rs.getString("attempt_time")),
                         AccessDecision.valueOf(rs.getString("decision")),
-                        AccessReasonCode.valueOf(rs.getString("reason_code")),
+                        parseReasonCode(rs.getString("reason_code")),
                         rs.getString("reason_detail"),
                         rs.getString("matched_rule_id")));
             }
@@ -70,6 +70,17 @@ public final class SqliteAccessLogRepository implements AccessLogRepository {
             throw new IllegalStateException("Lỗi đọc nhật ký ra vào từ SQLite: " + ex.getMessage(), ex);
         }
         return result;
+    }
+
+    private static AccessReasonCode parseReasonCode(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return AccessReasonCode.NO_PERMISSION;
+        }
+        try {
+            return AccessReasonCode.valueOf(raw.trim());
+        } catch (IllegalArgumentException ex) {
+            return AccessReasonCode.NO_PERMISSION;
+        }
     }
 
     @Override

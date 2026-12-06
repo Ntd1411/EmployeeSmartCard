@@ -31,10 +31,12 @@ public final class AccessPolicyManagementTest {
         InMemoryEmployeeProvider employees = new InMemoryEmployeeProvider();
         employees.put(new Employee("E1", "An", "Kỹ thuật", "Developer", true));
         employees.put(new Employee("E2", "Nhi", "Khác", "Developer", true));
+        employees.put(new Employee("E3", "Bình", "Kỹ thuật", "Developer", true));
         InMemoryVirtualCardProvider cards = new InMemoryVirtualCardProvider();
         LocalDateTime now = LocalDateTime.of(2026, 11, 24, 12, 0);
         cards.put(new VirtualCard("C1", "E1", CardStatus.ACTIVE, true, true, now));
         cards.put(new VirtualCard("C2", "E2", CardStatus.ACTIVE, true, true, now));
+        cards.put(new VirtualCard("C3", "E3", CardStatus.ACTIVE, true, true, now));
         cards.put(new VirtualCard("LOCK", "E1", CardStatus.LOCKED, true, true, now));
         InMemoryAccessPolicyProvider seed = new InMemoryAccessPolicyProvider();
         seed.putArea(new Area("A", 1, "Area A", 1));
@@ -87,6 +89,24 @@ public final class AccessPolicyManagementTest {
         catch (IllegalArgumentException expected) { check(true, "invalid interval rejected"); }
         reloaded.saveRule(new AccessRule("R1", "A", "Kỹ thuật", null, AccessRule.MatchMode.DEPARTMENT_OR_POSITION, true));
         allow(reloadedSvc, "C1", to.plusSeconds(1), AccessReasonCode.PERMANENT_ROLE_MATCH);
+        // US02 explicit temporary DENY priority & isolation tests
+        reloaded.saveGrant(new TemporaryGrant("G-ALLOW-2", "E1", "A", from, to, false, "temp allow", TemporaryGrant.Effect.ALLOW));
+        reloaded.saveGrant(new TemporaryGrant("G-DENY-1", "E1", "A", from, to, false, "tạm cấm kiểm tra", TemporaryGrant.Effect.DENY));
+        deny(reloadedSvc, "C1", from, AccessReasonCode.TEMPORARY_ACCESS_DENIED);
+        deny(reloadedSvc, "C1", to, AccessReasonCode.TEMPORARY_ACCESS_DENIED);
+        allow(reloadedSvc, "C3", from, AccessReasonCode.PERMANENT_ROLE_MATCH);
+        allow(reloadedSvc, "C1", from.minusSeconds(1), AccessReasonCode.PERMANENT_ROLE_MATCH);
+        allow(reloadedSvc, "C1", to.plusSeconds(1), AccessReasonCode.PERMANENT_ROLE_MATCH);
+        FileAccessPolicyProvider denyReload = new FileAccessPolicyProvider(file, employees, seed);
+        TemporaryGrant reloadedDeny = denyReload.listGrants().stream()
+                .filter(g -> g.getGrantId().equals("G-DENY-1")).findFirst().orElseThrow();
+        check(reloadedDeny.getEffect() == TemporaryGrant.Effect.DENY, "DENY effect persisted in TSV");
+        reloaded.saveGrant(new TemporaryGrant("G-DENY-1", "E1", "A", from, to, true, "thu hồi lệnh cấm", TemporaryGrant.Effect.DENY));
+        allow(reloadedSvc, "C1", from, AccessReasonCode.PERMANENT_ROLE_MATCH);
+        // Expired DENY without permanent/temporary ALLOW must return NO_PERMISSION (not TEMP_ACCESS_EXPIRED)
+        reloaded.saveGrant(new TemporaryGrant("G-DENY-E2", "E2", "A", from, to, false, "cấm E2", TemporaryGrant.Effect.DENY));
+        deny(reloadedSvc, "C2", from, AccessReasonCode.TEMPORARY_ACCESS_DENIED);
+        deny(reloadedSvc, "C2", to.plusSeconds(1), AccessReasonCode.NO_PERMISSION);
         byte[] broken = "bad policy file\n".getBytes(StandardCharsets.UTF_8);
         Files.write(file, broken);
         try { new FileAccessPolicyProvider(file, employees, seed); throw new AssertionError("corrupt file accepted"); }

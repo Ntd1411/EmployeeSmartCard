@@ -164,6 +164,16 @@
 
 ---
 
+## [2026-12-06]
+
+| Member | Task | Status | Output | Time |
+|--------|------|--------|--------|------|
+| Antigravity | Sửa lỗi khởi động `AccessReasonCode.TEMPORARY_ACCESS_DENIED` và nâng cấp US02 sang **Ngoại lệ & Quyền tạm** (`ALLOW`/`DENY`) | ✅ Done | Thêm `parseReasonCode` an toàn trong `SqliteAccessLogRepository` (tránh crash khi đọc log có mã cũ) và bổ sung `AccessReasonCode.TEMPORARY_ACCESS_DENIED`; mở rộng `TemporaryGrant` với `Effect { ALLOW, DENY }`, cập nhật thứ tự ưu tiên trong `AccessControlService` (`T_DENY > P > T_ALLOW > Default DENY`, ngoại lệ `DENY` hết hạn/thu hồi trả lại quyền cố định và không trả nhầm `TEMP_ACCESS_EXPIRED`); tự động migration cột `effect` trong `SqliteDatabase` + đồng bộ `SqliteAccessPolicyProvider`, `FileAccessPolicyProvider`, `AccessPolicyPanel` và tab `Ngoại lệ & Quyền tạm` trong `MainApp`; bổ sung kiểm thử trong `AccessPolicyManagementTest` (36/36) & `SqliteDatabaseTest` (16/16), chạy đạt 14/14 bộ test (gồm `AttendanceAndAccessTest` 28/28 trên simulator) và xác minh trực tiếp trên `host/data/smartcard.db`; cập nhật `docs/huong-dan-us01-us02.md`. | 25m |
+
+**Tổng kết ngày:** Khắc phục triệt để lỗi khởi động đọc nhật ký SQLite và hoàn thiện cơ chế Ngoại lệ & Quyền tạm thời (`DENY > Permanent ALLOW > Temporary ALLOW > Default DENY`) cho US02 trên nền giao diện FlatLaf mới nhất.
+
+---
+
 ## [YYYY-MM-DD]
 
 | Member | Task | Status | Output | Time |
