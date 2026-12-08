@@ -35,8 +35,11 @@ import javax.swing.Timer;
  */
 public final class SmartCardVisualPanel extends JPanel {
 
-    private static final int CARD_W = 340;
+    private static final double CARD_ASPECT = 1.586;
+    private static final int CARD_W = 324;
     private static final int CARD_H = 204;
+    private static final int MAX_CARD_W = 332;
+    private static final int MAX_CARD_H = 209;
     private static final int FLIP_STEP_MS = 16;
     private static final double FLIP_DURATION_MS = 240.0;
     private static final double SCAN_DURATION_MS = 700.0;
@@ -64,8 +67,8 @@ public final class SmartCardVisualPanel extends JPanel {
 
     public SmartCardVisualPanel() {
         setOpaque(false);
-        setPreferredSize(new Dimension(CARD_W, CARD_H));
-        setMinimumSize(new Dimension(300, 185));
+        setPreferredSize(new Dimension(CARD_W + 8, CARD_H + 8));
+        setMinimumSize(new Dimension(280, 178));
         setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         setToolTipText("Nhấn vào thẻ để xoay mặt trước / mặt sau");
 
@@ -229,6 +232,20 @@ public final class SmartCardVisualPanel extends JPanel {
         }
     }
 
+    /** Computes the CR80-proportioned card bounds inside a panel of size (panelW, panelH). */
+    public Dimension computeCardSize(int panelW, int panelH) {
+        int availW = Math.max(240, panelW - 8);
+        int availH = Math.max(152, panelH - 8);
+        int w = Math.min(availW, MAX_CARD_W);
+        int h = (int) Math.round(w / CARD_ASPECT);
+        int maxH = Math.min(availH, MAX_CARD_H);
+        if (h > maxH) {
+            h = maxH;
+            w = (int) Math.round(h * CARD_ASPECT);
+        }
+        return new Dimension(w, h);
+    }
+
     @Override
     protected void paintComponent(Graphics g) {
         super.paintComponent(g);
@@ -237,10 +254,11 @@ public final class SmartCardVisualPanel extends JPanel {
         g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
         g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-        int w = Math.min(getWidth() - 4, 380);
-        int h = Math.min(getHeight() - 4, 218);
-        int x = Math.max(2, (getWidth() - w) / 2);
-        int y = Math.max(2, (getHeight() - h) / 2);
+        Dimension cardSize = computeCardSize(getWidth(), getHeight());
+        int w = cardSize.width;
+        int h = cardSize.height;
+        int x = Math.max(4, (getWidth() - w) / 2);
+        int y = Math.max(4, (getHeight() - h) / 2);
 
         double scaleX = Math.max(0.03, Math.abs(Math.cos(flipAngle)));
         if (scaleX < 0.999) {
@@ -334,8 +352,10 @@ public final class SmartCardVisualPanel extends JPanel {
         }
 
         RoundRectangle2D cardShape = new RoundRectangle2D.Double(x, y, w, h, 20, 20);
-        g2.setColor(new Color(15, 23, 42, 32));
-        g2.fillRoundRect(x + 2, y + 4, w, h, 20, 20);
+        g2.setColor(new Color(15, 23, 42, 12));
+        g2.fillRoundRect(x + 2, y + 7, w, h, 20, 20);
+        g2.setColor(new Color(15, 23, 42, 24));
+        g2.fillRoundRect(x + 1, y + 4, w, h, 20, 20);
 
         g2.setPaint(new GradientPaint(x, y, startColor, x + w, y + h, endColor));
         g2.fill(cardShape);
@@ -352,6 +372,8 @@ public final class SmartCardVisualPanel extends JPanel {
         g2.setColor(new Color(255, 255, 255, 55));
         g2.setStroke(new BasicStroke(1f));
         g2.draw(cardShape);
+        g2.setColor(new Color(255, 255, 255, 70));
+        g2.drawLine(x + 14, y + 1, x + w - 14, y + 1);
 
         Font base = getFont() != null ? getFont() : UiTheme.resolveCrispFont(12);
         g2.setColor(new Color(226, 232, 240));
@@ -365,11 +387,11 @@ public final class SmartCardVisualPanel extends JPanel {
         int chipY = y + 32;
         drawEmvChip(g2, chipX, chipY);
 
-        // Avatar box
+        // Avatar box (4:5 portrait proportion)
         int photoX = x + 16;
-        int photoY = y + 72;
-        int photoW = 68;
-        int photoH = 84;
+        int photoY = y + 70;
+        int photoW = 64;
+        int photoH = 80;
         RoundRectangle2D photoFrame = new RoundRectangle2D.Double(photoX, photoY, photoW, photoH, 10, 10);
         g2.setColor(new Color(255, 255, 255, 30));
         g2.fill(photoFrame);
@@ -423,7 +445,7 @@ public final class SmartCardVisualPanel extends JPanel {
             g2.setFont(base.deriveFont(Font.PLAIN, 11.5f));
             g2.drawString(ellipsize(deptPos, g2.getFontMetrics(), maxTextW), textX, y + 123);
 
-            int pillY = y + 136;
+            int pillY = y + 132;
             if (status != null) {
                 Color pillBg = status == CardStatus.ACTIVE
                         ? new Color(22, 163, 74)
@@ -431,9 +453,9 @@ public final class SmartCardVisualPanel extends JPanel {
                 int nextX = drawPill(g2, textX, pillY, status.name(), pillBg, Color.WHITE, base);
                 String pinText = card.isPinVerified() ? "PIN: OK" : "PIN: Chưa";
                 Color pinBg = card.isPinVerified() ? new Color(255, 255, 255, 45) : new Color(255, 255, 255, 25);
-                nextX = drawPill(g2, nextX + 6, pillY, pinText, pinBg, Color.WHITE, base);
+                nextX = drawPill(g2, nextX + 5, pillY, pinText, pinBg, Color.WHITE, base);
                 String cryptoText = card.isCryptoVerified() ? "AES/RSA: OK" : "AES/RSA: -";
-                drawPill(g2, nextX + 6, pillY, cryptoText, pinBg, Color.WHITE, base);
+                drawPill(g2, nextX + 5, pillY, cryptoText, pinBg, Color.WHITE, base);
             }
         }
 
@@ -444,7 +466,8 @@ public final class SmartCardVisualPanel extends JPanel {
                 ? "Issued: " + card.getIssuedAt().format(UiTheme.DATE_FMT) + " · AES/RSA"
                 : "Java Card Smart Employee System";
         g2.drawString(footer, x + 16, y + h - 14);
-        drawFlipHint(g2, x + w - 80, y + h - 25, "Mặt sau", base);
+        int frontFlipW = measureFlipHintWidth(g2, "Mặt sau", base);
+        drawFlipHint(g2, x + w - frontFlipW - 14, y + h - 25, "Mặt sau", base);
     }
 
     private void paintBackFace(Graphics2D g2, int x, int y, int w, int h) {
@@ -466,8 +489,10 @@ public final class SmartCardVisualPanel extends JPanel {
         }
 
         RoundRectangle2D cardShape = new RoundRectangle2D.Double(x, y, w, h, 20, 20);
-        g2.setColor(new Color(15, 23, 42, 32));
-        g2.fillRoundRect(x + 2, y + 4, w, h, 20, 20);
+        g2.setColor(new Color(15, 23, 42, 12));
+        g2.fillRoundRect(x + 2, y + 7, w, h, 20, 20);
+        g2.setColor(new Color(15, 23, 42, 24));
+        g2.fillRoundRect(x + 1, y + 4, w, h, 20, 20);
 
         g2.setPaint(new GradientPaint(x, y, startColor, x + w, y + h, endColor));
         g2.fill(cardShape);
@@ -488,6 +513,8 @@ public final class SmartCardVisualPanel extends JPanel {
         g2.setColor(new Color(255, 255, 255, 55));
         g2.setStroke(new BasicStroke(1f));
         g2.draw(cardShape);
+        g2.setColor(new Color(255, 255, 255, 70));
+        g2.drawLine(x + 14, y + 1, x + w - 14, y + 1);
 
         Font base = getFont() != null ? getFont() : UiTheme.resolveCrispFont(12);
 
@@ -520,7 +547,7 @@ public final class SmartCardVisualPanel extends JPanel {
 
         // Back metadata + QR Matrix
         int infoX = x + 16;
-        int qrSize = 62;
+        int qrSize = 58;
         int qrX = x + w - qrSize - 16;
         int qrY = y + 92;
         int maxInfoW = qrX - infoX - 10;
@@ -560,7 +587,8 @@ public final class SmartCardVisualPanel extends JPanel {
                 ? "Cấp ngày: " + card.getIssuedAt().format(UiTheme.DATE_FMT) + " · " + card.getStatus()
                 : "SmartCard HR · Nhóm 11";
         g2.drawString(issued, x + 16, y + h - 14);
-        drawFlipHint(g2, x + w - 88, y + h - 25, "Mặt trước", base);
+        int backFlipW = measureFlipHintWidth(g2, "Mặt trước", base);
+        drawFlipHint(g2, x + w - backFlipW - 14, y + h - 25, "Mặt trước", base);
     }
 
     private static String resolveAidDisplay(VirtualCard card) {
@@ -573,6 +601,12 @@ public final class SmartCardVisualPanel extends JPanel {
         } catch (Exception ignored) {
             return "11 22 33 44 55";
         }
+    }
+
+    private static int measureFlipHintWidth(Graphics2D g2, String label, Font base) {
+        g2.setFont(base.deriveFont(Font.BOLD, 9.5f));
+        FontMetrics fm = g2.getFontMetrics();
+        return 12 + fm.stringWidth(label) + 12;
     }
 
     private static void drawFlipHint(Graphics2D g2, int x, int y, String label, Font base) {

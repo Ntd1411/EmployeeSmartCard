@@ -35,6 +35,10 @@ public final class OrganizationPanel extends JPanel {
     private final DefaultTableModel posModel = UiTheme.readOnlyTableModel("Tên chức vụ", "Số nhân viên");
     private final JTable posTable = new JTable(posModel);
 
+    private final JLabel deptCountVal = new JLabel("0");
+    private final JLabel posCountVal = new JLabel("0");
+    private final JLabel assignedEmpVal = new JLabel("0");
+
     public OrganizationPanel(SqliteOrganizationRepository orgRepo, Runnable onOrganizationChanged) {
         super(new BorderLayout(10, 10));
         this.orgRepo = Objects.requireNonNull(orgRepo, "orgRepo");
@@ -46,18 +50,30 @@ public final class OrganizationPanel extends JPanel {
         UiTheme.setNeutralBanner(statusBanner, statusBanner.getText());
         add(statusBanner, BorderLayout.NORTH);
 
+        JPanel kpiStrip = new JPanel(new GridLayout(1, 3, 12, 0));
+        kpiStrip.setOpaque(false);
+        kpiStrip.add(UiTheme.createCompactKpiCard("TỔNG PHÒNG BAN", deptCountVal, "Đơn vị dùng chung US05 / US01", UiTheme.PRIMARY));
+        kpiStrip.add(UiTheme.createCompactKpiCard("TỔNG CHỨC VỤ", posCountVal, "Vai trò chuẩn hóa toàn hệ thống", UiTheme.SUCCESS));
+        kpiStrip.add(UiTheme.createCompactKpiCard("NHÂN SỰ ĐÃ PHÂN BỔ", assignedEmpVal, "Tổng hồ sơ gắn phòng ban", new java.awt.Color(99, 102, 241)));
+
         JPanel content = new JPanel(new GridLayout(1, 2, 12, 12));
         content.setOpaque(false);
         content.add(buildDepartmentCard());
         content.add(buildPositionCard());
 
-        add(UiTheme.wrapScrollablePage(content), BorderLayout.CENTER);
+        JPanel pageBody = new JPanel(new BorderLayout(0, 10));
+        pageBody.setOpaque(false);
+        pageBody.add(kpiStrip, BorderLayout.NORTH);
+        pageBody.add(content, BorderLayout.CENTER);
+
+        add(UiTheme.wrapScrollablePage(pageBody), BorderLayout.CENTER);
         refreshData();
     }
 
     private JPanel buildDepartmentCard() {
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        card.add(UiTheme.createSectionHeader("Danh mục Phòng ban", "Đổi tên sẽ tự cập nhật cho nhân viên và quy tắc liên quan"),
+        card.add(UiTheme.createTableSectionHeader(
+                "Danh mục Phòng ban", "Đổi tên sẽ tự cập nhật cho nhân viên và quy tắc liên quan", deptTable),
                 BorderLayout.NORTH);
 
         JPanel body = new JPanel(new BorderLayout(0, 8));
@@ -84,7 +100,7 @@ public final class OrganizationPanel extends JPanel {
         UiTheme.styleTable(deptTable);
         deptTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         UiTheme.enableTableSorting(deptTable, 0, SortOrder.ASCENDING);
-        JScrollPane sp = UiTheme.createTableScrollPane(deptTable, 10);
+        JScrollPane sp = UiTheme.createTableScrollPane(deptTable, 10, "Chưa có phòng ban nào");
         body.add(sp, BorderLayout.CENTER);
 
         card.add(body, BorderLayout.CENTER);
@@ -93,7 +109,8 @@ public final class OrganizationPanel extends JPanel {
 
     private JPanel buildPositionCard() {
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        card.add(UiTheme.createSectionHeader("Danh mục Chức vụ", "Đổi tên sẽ tự cập nhật cho nhân viên và quy tắc liên quan"),
+        card.add(UiTheme.createTableSectionHeader(
+                "Danh mục Chức vụ", "Đổi tên sẽ tự cập nhật cho nhân viên và quy tắc liên quan", posTable),
                 BorderLayout.NORTH);
 
         JPanel body = new JPanel(new BorderLayout(0, 8));
@@ -120,7 +137,7 @@ public final class OrganizationPanel extends JPanel {
         UiTheme.styleTable(posTable);
         posTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         UiTheme.enableTableSorting(posTable, 0, SortOrder.ASCENDING);
-        JScrollPane sp = UiTheme.createTableScrollPane(posTable, 10);
+        JScrollPane sp = UiTheme.createTableScrollPane(posTable, 10, "Chưa có chức vụ nào");
         body.add(sp, BorderLayout.CENTER);
 
         card.add(body, BorderLayout.CENTER);
@@ -219,13 +236,19 @@ public final class OrganizationPanel extends JPanel {
     public void refreshData() {
         deptModel.setRowCount(0);
         List<String> depts = orgRepo.listDepartments();
+        int totalAssigned = 0;
         for (String d : depts) {
-            deptModel.addRow(new Object[] { d, orgRepo.countEmployeesByDepartment(d) });
+            int count = orgRepo.countEmployeesByDepartment(d);
+            totalAssigned += count;
+            deptModel.addRow(new Object[] { d, count });
         }
         posModel.setRowCount(0);
         List<String> positions = orgRepo.listPositions();
         for (String p : positions) {
             posModel.addRow(new Object[] { p, orgRepo.countEmployeesByPosition(p) });
         }
+        deptCountVal.setText(String.valueOf(depts.size()));
+        posCountVal.setText(String.valueOf(positions.size()));
+        assignedEmpVal.setText(String.valueOf(totalAssigned));
     }
 }

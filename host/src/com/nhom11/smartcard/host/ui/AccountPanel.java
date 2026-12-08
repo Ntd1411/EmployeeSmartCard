@@ -64,6 +64,8 @@ public final class AccountPanel extends JPanel {
     private final JPanel ownCardWrap = new JPanel(new BorderLayout(0, 4));
 
     private final JPanel passwordCard = UiTheme.createCardPanel(new BorderLayout(0, 10));
+    private final JPanel center = new JPanel(new BorderLayout(10, 10));
+    private final JPanel userPasswordWrap = new JPanel(new BorderLayout());
     private final JPasswordField currentPassField = new JPasswordField(18);
     private final JPasswordField newPassField = new JPasswordField(18);
     private final JPasswordField confirmPassField = new JPasswordField(18);
@@ -115,11 +117,27 @@ public final class AccountPanel extends JPanel {
         actions.add(edit);
         actions.add(delete);
 
-        JPanel leftProfile = new JPanel(new BorderLayout(0, 14));
+        JPanel leftProfile = new JPanel(new BorderLayout(0, 12));
         leftProfile.setOpaque(false);
 
-        JPanel heroRow = new JPanel(new BorderLayout(14, 0));
+        JPanel heroRow = new JPanel(new BorderLayout(14, 0)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int w = getWidth();
+                int h = getHeight();
+                g2.setColor(UiTheme.ZEBRA_ROW);
+                g2.fillRoundRect(0, 0, w - 1, h - 1, 12, 12);
+                g2.setColor(UiTheme.PRIMARY);
+                g2.fillRoundRect(0, 5, 4, Math.max(10, h - 10), 4, 4);
+                g2.setColor(UiTheme.CARD_BORDER);
+                g2.drawRoundRect(0, 0, w - 1, h - 1, 12, 12);
+                g2.dispose();
+            }
+        };
         heroRow.setOpaque(false);
+        heroRow.setBorder(BorderFactory.createEmptyBorder(10, 14, 10, 12));
         heroRow.add(profileAvatar, BorderLayout.WEST);
 
         JPanel heroText = new JPanel(new GridLayout(2, 1, 0, 4));
@@ -133,12 +151,12 @@ public final class AccountPanel extends JPanel {
         heroText.add(pillWrap);
         heroRow.add(heroText, BorderLayout.CENTER);
 
-        JPanel detailsGrid = new JPanel(new GridBagLayout());
+        JPanel detailsGrid = new JPanel(new GridLayout(2, 2, 10, 10));
         detailsGrid.setOpaque(false);
-        addDetailRow(detailsGrid, 0, "Tên tài khoản:", profileUserValue);
-        addDetailRow(detailsGrid, 1, "Nhân viên gắn kết:", profileEmployeeValue);
-        addDetailRow(detailsGrid, 2, "Phòng ban & Chức vụ:", profileDeptPosValue);
-        addDetailRow(detailsGrid, 3, "Trạng thái hồ sơ:", profileStatusValue);
+        detailsGrid.add(createProfileAttrTile("Tên tài khoản", profileUserValue));
+        detailsGrid.add(createProfileAttrTile("Nhân viên gắn kết", profileEmployeeValue));
+        detailsGrid.add(createProfileAttrTile("Phòng ban & Chức vụ", profileDeptPosValue));
+        detailsGrid.add(createProfileAttrTile("Trạng thái hồ sơ", profileStatusValue));
 
         leftProfile.add(heroRow, BorderLayout.NORTH);
         leftProfile.add(detailsGrid, BorderLayout.CENTER);
@@ -152,16 +170,17 @@ public final class AccountPanel extends JPanel {
 
         UiTheme.styleTable(table);
         UiTheme.enableTableSorting(table, 0, SortOrder.ASCENDING);
-        tableScroll = UiTheme.createTableScrollPane(table, 10);
-        tableCard.add(UiTheme.createSectionHeader(
+        tableScroll = UiTheme.createTableScrollPane(table, 8, "Chưa có tài khoản nào");
+        tableCard.add(UiTheme.createTableSectionHeader(
                 "Danh sách tài khoản hệ thống",
-                "Quản lý phân quyền ADMIN / USER và mã nhân viên gắn kết"), BorderLayout.NORTH);
+                "Quản lý phân quyền ADMIN / USER và mã nhân viên gắn kết",
+                table), BorderLayout.NORTH);
         tableCard.add(tableScroll, BorderLayout.CENTER);
 
         buildPasswordCard();
 
-        JPanel center = new JPanel(new BorderLayout(10, 10));
         center.setOpaque(false);
+        userPasswordWrap.setOpaque(false);
         center.add(userProfileCard, BorderLayout.NORTH);
         center.add(tableCard, BorderLayout.CENTER);
         center.add(passwordCard, BorderLayout.SOUTH);
@@ -239,6 +258,17 @@ public final class AccountPanel extends JPanel {
         }
 
         tableCard.setVisible(admin);
+        center.remove(tableCard);
+        center.remove(passwordCard);
+        center.remove(userPasswordWrap);
+        userPasswordWrap.removeAll();
+        if (admin) {
+            center.add(tableCard, BorderLayout.CENTER);
+            center.add(passwordCard, BorderLayout.SOUTH);
+        } else {
+            userPasswordWrap.add(passwordCard, BorderLayout.NORTH);
+            center.add(userPasswordWrap, BorderLayout.CENTER);
+        }
         model.setRowCount(0);
         if (admin) {
             for (String entry : accounts.listUsers()) {
@@ -355,25 +385,32 @@ public final class AccountPanel extends JPanel {
         return null;
     }
 
-    private static void addDetailRow(JPanel panel, int row, String labelText, JLabel valueLabel) {
-        GridBagConstraints gbc = new GridBagConstraints();
-        gbc.gridy = row;
-        gbc.insets = new Insets(4, 0, 4, 14);
-        gbc.anchor = GridBagConstraints.WEST;
+    private static JPanel createProfileAttrTile(String labelText, JLabel valueLabel) {
+        JPanel tile = new JPanel(new BorderLayout(0, 2)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UiTheme.ZEBRA_ROW);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+                g2.setColor(UiTheme.CARD_BORDER);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+                g2.dispose();
+            }
+        };
+        tile.setOpaque(false);
+        tile.setBorder(BorderFactory.createEmptyBorder(8, 11, 8, 11));
 
-        gbc.gridx = 0;
-        gbc.weightx = 0.0;
         JLabel key = new JLabel(labelText);
-        key.setFont(key.getFont().deriveFont(Font.BOLD, 12.5f));
+        key.setFont(key.getFont().deriveFont(Font.PLAIN, 11f));
         key.setForeground(UiTheme.TEXT_SECONDARY);
-        panel.add(key, gbc);
 
-        gbc.gridx = 1;
-        gbc.weightx = 1.0;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        valueLabel.setFont(valueLabel.getFont().deriveFont(Font.BOLD, 13f));
+        valueLabel.setFont(valueLabel.getFont().deriveFont(Font.BOLD, 12.5f));
         valueLabel.setForeground(UiTheme.TEXT_PRIMARY);
-        panel.add(valueLabel, gbc);
+
+        tile.add(key, BorderLayout.NORTH);
+        tile.add(valueLabel, BorderLayout.CENTER);
+        return tile;
     }
 
     private String formatEmployeeDetails(String empId) {
