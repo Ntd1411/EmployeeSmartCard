@@ -59,6 +59,8 @@ import javax.swing.table.DefaultTableModel;
  */
 public class AccessSimulationPanel extends JPanel {
 
+    private static final int RIGHT_COL_WIDTH = 420;
+
     private final EmployeeProvider employeeProvider;
     private final VirtualCardProvider cardProvider;
     private final AccessPolicyProvider policyProvider;
@@ -86,6 +88,10 @@ public class AccessSimulationPanel extends JPanel {
     private final DoorSignalBadge doorSignal = new DoorSignalBadge();
     private final FloorPlanPanel floorPlanPanel = new FloorPlanPanel();
     private final JLabel decisionBanner = new JLabel("Chọn thẻ, khu vực, thời điểm và nhấn Kiểm tra ra vào.");
+    private final JLabel contextCardTitleLabel = new JLabel("Chưa chọn thẻ");
+    private final JLabel contextCardSubLabel = new JLabel("Chọn thẻ nhân viên để kiểm tra");
+    private final JLabel contextAreaTitleLabel = new JLabel("Chưa chọn khu vực");
+    private final JLabel contextAreaSubLabel = new JLabel("Chọn khu vực hoặc nhấn trên sơ đồ");
     private final DefaultTableModel tableModel = UiTheme.readOnlyTableModel(
             "Thời điểm", "Thẻ / NV", "Khu vực", "Kết quả", "Mã lý do", "Chi tiết");
 
@@ -315,16 +321,58 @@ public class AccessSimulationPanel extends JPanel {
         form.add(evaluateBtn, gbc);
 
         formCard.add(form, BorderLayout.CENTER);
+        formCard.add(buildContextSummaryStrip(), BorderLayout.SOUTH);
 
         JPanel previewCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
         previewCard.add(UiTheme.createCardPreviewHeader("Thẻ đang kiểm tra", cardVisual), BorderLayout.NORTH);
         previewCard.add(cardVisual, BorderLayout.CENTER);
         previewCard.add(doorSignal, BorderLayout.SOUTH);
-        previewCard.setPreferredSize(new Dimension(420, Math.max(326, previewCard.getPreferredSize().height)));
+        previewCard.setPreferredSize(new Dimension(RIGHT_COL_WIDTH, 336));
 
         topWrapper.add(formCard, BorderLayout.CENTER);
         topWrapper.add(previewCard, BorderLayout.EAST);
         return topWrapper;
+    }
+
+    private JPanel buildContextSummaryStrip() {
+        JPanel strip = new JPanel(new GridLayout(1, 2, 10, 0));
+        strip.setOpaque(false);
+        strip.setBorder(BorderFactory.createEmptyBorder(4, 2, 0, 2));
+        strip.add(createContextMiniCard("Thẻ đang chọn", contextCardTitleLabel, contextCardSubLabel));
+        strip.add(createContextMiniCard("Khu vực mục tiêu", contextAreaTitleLabel, contextAreaSubLabel));
+        return strip;
+    }
+
+    private static JPanel createContextMiniCard(String caption, JLabel titleLabel, JLabel subLabel) {
+        JPanel box = new JPanel(new BorderLayout(0, 2)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UiTheme.ZEBRA_ROW);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                g2.setColor(UiTheme.CARD_BORDER);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 10, 10);
+                g2.dispose();
+            }
+        };
+        box.setOpaque(false);
+        box.setBorder(BorderFactory.createEmptyBorder(8, 12, 8, 12));
+
+        JLabel capLbl = new JLabel(caption);
+        capLbl.setFont(capLbl.getFont().deriveFont(Font.BOLD, 10.5f));
+        capLbl.setForeground(UiTheme.TEXT_SECONDARY);
+
+        titleLabel.setFont(titleLabel.getFont().deriveFont(Font.BOLD, 12.5f));
+        titleLabel.setForeground(UiTheme.TEXT_PRIMARY);
+
+        subLabel.setFont(subLabel.getFont().deriveFont(Font.PLAIN, 11.5f));
+        subLabel.setForeground(UiTheme.TEXT_SECONDARY);
+
+        box.add(capLbl, BorderLayout.NORTH);
+        box.add(titleLabel, BorderLayout.CENTER);
+        box.add(subLabel, BorderLayout.SOUTH);
+        return box;
     }
 
     private JPanel buildCenterContent() {
@@ -334,7 +382,7 @@ public class AccessSimulationPanel extends JPanel {
 
         JPanel mapCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
         mapCard.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
-        mapCard.setPreferredSize(new Dimension(420, 225));
+        mapCard.setPreferredSize(new Dimension(RIGHT_COL_WIDTH, 225));
         mapCard.add(UiTheme.createSectionHeader(
                 "Sơ đồ mặt bằng kiểm soát cửa", null), BorderLayout.NORTH);
         mapCard.add(floorPlanPanel, BorderLayout.CENTER);
@@ -357,14 +405,15 @@ public class AccessSimulationPanel extends JPanel {
 
     private JPanel buildLogTable() {
         JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
-        tableCard.add(UiTheme.createSectionHeader(
-                "Nhật ký kiểm soát ra vào khu vực",
-                "Lịch sử các lượt quẹt thẻ qua cửa kèm mã lý do cho phép hoặc từ chối"), BorderLayout.NORTH);
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
         UiTheme.enableTableSorting(table, 0, SortOrder.DESCENDING, "Chi tiết");
         UiTheme.applyColumnWidths(table, 132, 118, 96, 74, 132, 220);
-        JScrollPane scrollPane = UiTheme.createTableScrollPane(table, 10);
+        tableCard.add(UiTheme.createTableSectionHeader(
+                "Nhật ký kiểm soát ra vào khu vực",
+                "Lịch sử các lượt quẹt thẻ qua cửa kèm mã lý do cho phép hoặc từ chối",
+                table), BorderLayout.NORTH);
+        JScrollPane scrollPane = UiTheme.createTableScrollPane(table, 10, "Chưa có lượt quẹt thẻ kiểm tra nào");
         tableCard.add(scrollPane, BorderLayout.CENTER);
         return tableCard;
     }
@@ -379,15 +428,24 @@ public class AccessSimulationPanel extends JPanel {
         doorSignal.reset();
         if (opt == null) {
             cardVisual.setCard(null, null, (byte[]) null);
+            contextCardTitleLabel.setText("Chưa chọn thẻ");
+            contextCardSubLabel.setText("Chọn thẻ nhân viên để kiểm tra");
             return;
         }
         VirtualCard card = cardProvider.findByCardId(opt.id).orElse(null);
         if (card == null) {
             cardVisual.setCard(null, null, (byte[]) null);
+            contextCardTitleLabel.setText(opt.id + " · Không tìm thấy");
+            contextCardSubLabel.setText("Thẻ không tồn tại trong hệ thống");
             return;
         }
         Employee emp = employeeProvider.findById(card.getEmployeeId()).orElse(null);
         cardVisual.setCard(emp, card, photoService);
+
+        String empDesc = emp != null ? emp.getFullName() + " (" + emp.getDepartment() + ")" : card.getEmployeeId();
+        contextCardTitleLabel.setText(card.getCardId() + " · " + card.getStatus());
+        contextCardSubLabel.setText(empDesc + " · PIN: " + (card.isPinVerified() ? "OK" : "Chưa")
+                + " · AES/RSA: " + (card.isCryptoVerified() ? "OK" : "-"));
 
         updatingControls = true;
         quickStatusCombo.setSelectedItem(card.getStatus());
@@ -400,6 +458,24 @@ public class AccessSimulationPanel extends JPanel {
         SelectOption current = (SelectOption) areaCombo.getSelectedItem();
         String activeId = current != null ? current.id : null;
         floorPlanPanel.setSelectedArea(activeId);
+        if (current == null) {
+            contextAreaTitleLabel.setText("Chưa chọn khu vực");
+            contextAreaSubLabel.setText("Chọn khu vực hoặc nhấn trên sơ đồ");
+            return;
+        }
+        contextAreaTitleLabel.setText(current.label);
+        Area matched = null;
+        for (Area a : policyProvider.findAllAreas()) {
+            if (current.id.equals(a.getAreaId())) {
+                matched = a;
+                break;
+            }
+        }
+        if (matched != null) {
+            contextAreaSubLabel.setText("Mã vùng #" + matched.getAreaCode() + " · Mức bảo mật " + matched.getSecurityLevel());
+        } else {
+            contextAreaSubLabel.setText("Mã khu vực: " + current.id);
+        }
     }
 
     private void applyQuickCardControls() {

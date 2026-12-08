@@ -7,11 +7,13 @@ import com.nhom11.smartcard.host.model.TemporaryGrant;
 import com.nhom11.smartcard.host.provider.EmployeeProvider;
 import com.nhom11.smartcard.host.provider.ManageableAccessPolicyProvider;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.FlowLayout;
 import java.awt.GridLayout;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -54,6 +56,14 @@ public final class AccessPolicyPanel extends JPanel {
             "Mã", "Nhân viên", "Khu vực", "Loại", "Bắt đầu", "Kết thúc", "Thu hồi", "Lý do");
     private final JTable ruleTable = new JTable(ruleModel);
     private final JTable grantTable = new JTable(grantModel);
+    private final JLabel ruleTotalVal = new JLabel("0");
+    private final JLabel ruleEnabledVal = new JLabel("0");
+    private final JLabel ruleDisabledVal = new JLabel("0");
+    private final JLabel ruleAreasVal = new JLabel("0");
+    private final JLabel grantTotalVal = new JLabel("0");
+    private final JLabel grantAllowVal = new JLabel("0");
+    private final JLabel grantDenyVal = new JLabel("0");
+    private final JLabel grantRevokedVal = new JLabel("0");
     private List<AccessRule> visibleRules = List.of();
     private List<TemporaryGrant> visibleGrants = List.of();
 
@@ -99,8 +109,19 @@ public final class AccessPolicyPanel extends JPanel {
     }
 
     private JPanel rulesPanel() {
+        JPanel page = new JPanel(new BorderLayout(0, 10));
+        page.setOpaque(false);
+
+        JPanel kpiStrip = new JPanel(new GridLayout(1, 4, 10, 0));
+        kpiStrip.setOpaque(false);
+        kpiStrip.add(UiTheme.createCompactKpiCard("TỔNG QUY TẮC", ruleTotalVal, "Quy tắc cố định đã cấu hình", UiTheme.PRIMARY));
+        kpiStrip.add(UiTheme.createCompactKpiCard("ĐANG BẬT", ruleEnabledVal, "Áp dụng khi kiểm soát cửa", UiTheme.SUCCESS));
+        kpiStrip.add(UiTheme.createCompactKpiCard("ĐANG TẮT", ruleDisabledVal, "Tạm ngưng hiệu lực", UiTheme.WARNING));
+        kpiStrip.add(UiTheme.createCompactKpiCard("KHU VỰC ÁP DỤNG", ruleAreasVal, "Khu vực có quy tắc riêng", new Color(99, 102, 241)));
+        page.add(kpiStrip, BorderLayout.NORTH);
+
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        card.add(UiTheme.createSectionHeader("Quy tắc truy cập theo phòng ban / chức vụ", null), BorderLayout.NORTH);
+        card.add(UiTheme.createTableSectionHeader("Quy tắc truy cập theo phòng ban / chức vụ", null, ruleTable), BorderLayout.NORTH);
         JPanel panel = new JPanel(new BorderLayout(0, 8));
         panel.setOpaque(false);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
@@ -122,15 +143,28 @@ public final class AccessPolicyPanel extends JPanel {
         UiTheme.styleTable(ruleTable);
         ruleTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         UiTheme.enableTableSorting(ruleTable, 1, SortOrder.ASCENDING);
-        JScrollPane sp = UiTheme.createTableScrollPane(ruleTable, 10);
+        JScrollPane sp = UiTheme.createTableScrollPane(ruleTable, 10, "Chưa có quy tắc truy cập nào");
         panel.add(sp, BorderLayout.CENTER);
         card.add(panel, BorderLayout.CENTER);
-        return card;
+        page.add(card, BorderLayout.CENTER);
+        return page;
     }
 
     private JPanel grantsPanel() {
+        JPanel page = new JPanel(new BorderLayout(0, 10));
+        page.setOpaque(false);
+
+        JPanel kpiStrip = new JPanel(new GridLayout(1, 4, 10, 0));
+        kpiStrip.setOpaque(false);
+        kpiStrip.add(UiTheme.createCompactKpiCard("TỔNG NGOẠI LỆ", grantTotalVal, "Tổng quyền tạm đã ghi nhận", UiTheme.PRIMARY));
+        kpiStrip.add(UiTheme.createCompactKpiCard("CẤP TẠM (ALLOW)", grantAllowVal, "Đang có hiệu lực mở rộng", UiTheme.SUCCESS));
+        kpiStrip.add(UiTheme.createCompactKpiCard("CẤM TẠM (DENY)", grantDenyVal, "Đang chặn ưu tiên cao nhất", UiTheme.DANGER));
+        kpiStrip.add(UiTheme.createCompactKpiCard("ĐÃ THU HỒI", grantRevokedVal, "Ngoại lệ đã vô hiệu hóa", UiTheme.WARNING));
+        page.add(kpiStrip, BorderLayout.NORTH);
+
         JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        card.add(UiTheme.createSectionHeader("Ngoại lệ & Quyền truy cập khu vực có thời hạn (Cấp / Cấm)", null), BorderLayout.NORTH);
+        card.add(UiTheme.createTableSectionHeader(
+                "Ngoại lệ & Quyền truy cập khu vực có thời hạn (Cấp / Cấm)", null, grantTable), BorderLayout.NORTH);
         JPanel panel = new JPanel(new BorderLayout(0, 8));
         panel.setOpaque(false);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
@@ -167,13 +201,14 @@ public final class AccessPolicyPanel extends JPanel {
         UiTheme.styleTable(grantTable);
         grantTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         UiTheme.enableTableSorting(grantTable, 4, SortOrder.DESCENDING, "Lý do");
-        JScrollPane sp = UiTheme.createTableScrollPane(grantTable, 10);
+        JScrollPane sp = UiTheme.createTableScrollPane(grantTable, 10, "Chưa có ngoại lệ hoặc quyền tạm nào");
         panel.add(sp, BorderLayout.CENTER);
         JLabel hint = new JLabel("Ưu tiên: Cấm tạm (DENY) > Cố định (ALLOW) > Cấp tạm (ALLOW) > Mặc định DENY. Giờ địa phương.");
         hint.setForeground(UiTheme.TEXT_SECONDARY);
         panel.add(hint, BorderLayout.SOUTH);
         card.add(panel, BorderLayout.CENTER);
-        return card;
+        page.add(card, BorderLayout.CENTER);
+        return page;
     }
 
     private TemporaryGrant selectedGrant() {
@@ -499,16 +534,39 @@ public final class AccessPolicyPanel extends JPanel {
     public void refreshData() {
         visibleRules = policies.listRules();
         visibleGrants = policies.listGrants();
+        int enabledCount = 0;
+        Set<String> ruleAreas = new HashSet<>();
         ruleModel.setRowCount(0);
         for (AccessRule r : visibleRules) {
+            if (r.isEnabled()) {
+                enabledCount++;
+            }
+            if (r.getAreaId() != null) {
+                ruleAreas.add(r.getAreaId());
+            }
             ruleModel.addRow(new Object[] {
                     r.getRuleId(), r.getAreaId(),
                     r.getDepartment() == null ? "-" : r.getDepartment(),
                     r.getPosition() == null ? "-" : r.getPosition(),
                     r.getMatchMode(), r.isEnabled() ? "Đang bật" : "Đang tắt" });
         }
+        ruleTotalVal.setText(String.valueOf(visibleRules.size()));
+        ruleEnabledVal.setText(String.valueOf(enabledCount));
+        ruleDisabledVal.setText(String.valueOf(visibleRules.size() - enabledCount));
+        ruleAreasVal.setText(String.valueOf(ruleAreas.size()));
+
+        int allowActiveCount = 0;
+        int denyActiveCount = 0;
+        int revokedCount = 0;
         grantModel.setRowCount(0);
         for (TemporaryGrant g : visibleGrants) {
+            if (g.isRevoked()) {
+                revokedCount++;
+            } else if (g.getEffect() == TemporaryGrant.Effect.DENY) {
+                denyActiveCount++;
+            } else {
+                allowActiveCount++;
+            }
             grantModel.addRow(new Object[] {
                     g.getGrantId(), g.getEmployeeId(), g.getAreaId(),
                     g.getEffect() == TemporaryGrant.Effect.DENY ? "Cấm tạm (DENY)" : "Cấp tạm (ALLOW)",
@@ -517,5 +575,9 @@ public final class AccessPolicyPanel extends JPanel {
                     g.isRevoked() ? "Đã thu hồi" : "Hiệu lực",
                     g.getReason() });
         }
+        grantTotalVal.setText(String.valueOf(visibleGrants.size()));
+        grantAllowVal.setText(String.valueOf(allowActiveCount));
+        grantDenyVal.setText(String.valueOf(denyActiveCount));
+        grantRevokedVal.setText(String.valueOf(revokedCount));
     }
 }

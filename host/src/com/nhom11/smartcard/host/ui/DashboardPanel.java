@@ -29,8 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -69,6 +67,8 @@ public final class DashboardPanel extends JPanel {
 
     private final JButton navCardsBtn = new JButton("Quản lý Thẻ & Mã PIN");
     private final JButton navSecurityBtn = new JButton("Thiết bị JCSL & Bảo mật");
+    private final JLabel quickSummaryPrimaryLabel = new JLabel("Hệ thống sẵn sàng");
+    private final JLabel quickSummarySecondaryLabel = new JLabel("Chờ dữ liệu hoạt động");
     private final HealthBarChartPanel healthChart = new HealthBarChartPanel();
 
     private boolean adminScope = true;
@@ -139,10 +139,6 @@ public final class DashboardPanel extends JPanel {
         center.setOpaque(false);
 
         JPanel activityCard = UiTheme.createCardPanel(new BorderLayout(0, 8));
-        activityCard.add(
-                UiTheme.createSectionHeader("Hoạt động gần đây", "Tổng hợp chấm công và kiểm soát ra vào mới nhất"),
-                BorderLayout.NORTH);
-
         JTable table = new JTable(activityModel);
         UiTheme.styleTable(table);
         UiTheme.enableTableSorting(table, 0, SortOrder.DESCENDING, "Chi tiết");
@@ -152,11 +148,13 @@ public final class DashboardPanel extends JPanel {
         table.getColumnModel().getColumn(3).setPreferredWidth(112);
         table.getColumnModel().getColumn(4).setPreferredWidth(104);
         table.getColumnModel().getColumn(5).setPreferredWidth(175);
-        activityCard.add(UiTheme.createTableScrollPane(table, 10), BorderLayout.CENTER);
+        activityCard.add(
+                UiTheme.createTableSectionHeader("Hoạt động gần đây", "Tổng hợp chấm công và kiểm soát ra vào mới nhất", table),
+                BorderLayout.NORTH);
+        activityCard.add(UiTheme.createTableScrollPane(table, 10, "Chưa có hoạt động gần đây"), BorderLayout.CENTER);
         activityCard.add(healthChart, BorderLayout.SOUTH);
 
-        JPanel rightCol = new JPanel();
-        rightCol.setLayout(new BoxLayout(rightCol, BoxLayout.Y_AXIS));
+        JPanel rightCol = new JPanel(new BorderLayout(0, 12));
         rightCol.setOpaque(false);
         rightCol.setPreferredSize(new Dimension(376, 500));
 
@@ -176,27 +174,60 @@ public final class DashboardPanel extends JPanel {
 
         JButton navAttBtn = new JButton("Chấm công ngay (Vào / Ra ca)");
         UiTheme.styleSuccessButton(navAttBtn);
+        navAttBtn.setPreferredSize(new Dimension(200, 38));
         navAttBtn.addActionListener(e -> onNavigate.accept("ATTENDANCE"));
 
         JButton navAccessBtn = new JButton("Kiểm soát ra vào khu vực");
         UiTheme.stylePrimaryButton(navAccessBtn);
+        navAccessBtn.setPreferredSize(new Dimension(200, 38));
         navAccessBtn.addActionListener(e -> onNavigate.accept("ACCESS"));
 
         UiTheme.styleSecondaryButton(navCardsBtn);
+        navCardsBtn.setPreferredSize(new Dimension(200, 38));
         navCardsBtn.addActionListener(e -> onNavigate.accept("PEOPLE_CARDS"));
 
         UiTheme.styleSecondaryButton(navSecurityBtn);
+        navSecurityBtn.setPreferredSize(new Dimension(200, 38));
         navSecurityBtn.addActionListener(e -> onNavigate.accept(adminScope ? "SECURITY_DEVICE" : "ACCOUNT"));
 
         btnGrid.add(navAttBtn);
         btnGrid.add(navAccessBtn);
         btnGrid.add(navCardsBtn);
         btnGrid.add(navSecurityBtn);
-        quickActionsCard.add(btnGrid, BorderLayout.CENTER);
 
-        rightCol.add(cardPreviewWrapper);
-        rightCol.add(Box.createVerticalStrut(14));
-        rightCol.add(quickActionsCard);
+        JPanel btnAnchor = new JPanel(new BorderLayout());
+        btnAnchor.setOpaque(false);
+        btnAnchor.add(btnGrid, BorderLayout.NORTH);
+        quickActionsCard.add(btnAnchor, BorderLayout.CENTER);
+
+        JPanel summaryWrap = new JPanel(new BorderLayout(0, 8));
+        summaryWrap.setOpaque(false);
+        summaryWrap.add(UiTheme.createDivider(), BorderLayout.NORTH);
+        JPanel quickStatusSummary = new JPanel(new GridLayout(2, 1, 0, 3)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UiTheme.ZEBRA_ROW);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+                g2.setColor(UiTheme.CARD_BORDER);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+                g2.dispose();
+            }
+        };
+        quickStatusSummary.setOpaque(false);
+        quickStatusSummary.setBorder(BorderFactory.createEmptyBorder(8, 11, 8, 11));
+        quickSummaryPrimaryLabel.setFont(quickSummaryPrimaryLabel.getFont().deriveFont(Font.BOLD, 12f));
+        quickSummaryPrimaryLabel.setForeground(UiTheme.TEXT_PRIMARY);
+        quickSummarySecondaryLabel.setFont(quickSummarySecondaryLabel.getFont().deriveFont(Font.PLAIN, 11.5f));
+        quickSummarySecondaryLabel.setForeground(UiTheme.TEXT_SECONDARY);
+        quickStatusSummary.add(quickSummaryPrimaryLabel);
+        quickStatusSummary.add(quickSummarySecondaryLabel);
+        summaryWrap.add(quickStatusSummary, BorderLayout.CENTER);
+        quickActionsCard.add(summaryWrap, BorderLayout.SOUTH);
+
+        rightCol.add(cardPreviewWrapper, BorderLayout.NORTH);
+        rightCol.add(quickActionsCard, BorderLayout.CENTER);
 
         center.add(activityCard, BorderLayout.CENTER);
         center.add(rightCol, BorderLayout.EAST);
@@ -269,6 +300,24 @@ public final class DashboardPanel extends JPanel {
                 ? empMap.get(displayCard.getEmployeeId())
                 : (restrictedEmployeeId != null ? empMap.get(restrictedEmployeeId) : null);
         featuredCard.setCard(displayEmp, displayCard, photoService);
+
+        if (adminScope) {
+            quickSummaryPrimaryLabel.setText(
+                    "Thẻ hoạt động: " + activeCardCount + " · Tạm khóa: " + lockedCardCount + " · Thu hồi: " + revokedCardCount);
+            long totalAccess = allowCount + denyCount;
+            long allowPct = totalAccess > 0 ? Math.round((allowCount * 100.0) / totalAccess) : 100;
+            quickSummarySecondaryLabel.setText(
+                    "Tỷ lệ vào cửa hợp lệ: " + allowPct + "% (" + allowCount + "/" + totalAccess + " lượt)");
+        } else if (displayCard != null) {
+            quickSummaryPrimaryLabel.setText(
+                    "Trạng thái thẻ: " + displayCard.getStatus().name()
+                            + " · PIN: " + (displayCard.isPinVerified() ? "OK" : "Chưa")
+                            + " · AES/RSA: " + (displayCard.isCryptoVerified() ? "OK" : "Chưa"));
+            quickSummarySecondaryLabel.setText("Mã thẻ cá nhân: " + displayCard.getCardId());
+        } else {
+            quickSummaryPrimaryLabel.setText("Chưa có thẻ gắn với tài khoản");
+            quickSummarySecondaryLabel.setText("Liên hệ Quản trị viên để cấp và gắn thẻ");
+        }
 
         // Combine latest activities
         List<ActivityRow> rows = new ArrayList<>();

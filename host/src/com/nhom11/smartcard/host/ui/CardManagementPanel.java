@@ -13,10 +13,14 @@ import com.nhom11.smartcard.host.service.CardLifecycleService;
 import com.nhom11.smartcard.host.service.CardPhotoService;
 import com.nhom11.smartcard.host.service.CardPinService;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.RenderingHints;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -84,6 +88,15 @@ public final class CardManagementPanel extends JPanel {
     private final SmartCardVisualPanel cardVisual = new SmartCardVisualPanel();
     private final JLabel statusBanner = new JLabel("Sẵn sàng quản lý thẻ nhân viên.");
     private final EmployeePhotoWidget photoWidget;
+
+    private final JLabel detailIssuedLabel = new JLabel("Chưa chọn thẻ");
+    private final SummaryTile summaryStatusTile = new SummaryTile("Trạng thái thẻ");
+    private final SummaryTile summaryPinTile = new SummaryTile("Xác thực PIN");
+    private final SummaryTile summaryCryptoTile = new SummaryTile("Mã hóa AES/RSA");
+    private final SummaryTile summaryOwnerTile = new SummaryTile("Chủ thẻ");
+    private final JLabel detailAidLabel = new JLabel("AID: —");
+    private final JLabel detailRsaMetaLabel = new JLabel("RSA Public Key: —");
+    private final JLabel detailUpdatedLabel = new JLabel("Cập nhật: —");
 
     private final List<CardIssuanceService.CardSummary> visibleCards = new ArrayList<>();
     private boolean adminScope = true;
@@ -331,16 +344,16 @@ public final class CardManagementPanel extends JPanel {
             }
         });
         JPanel cardListCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
-        cardListCard.add(UiTheme.createSectionHeader("Danh sách thẻ nhân viên", null), BorderLayout.NORTH);
-        JScrollPane cardScroll = UiTheme.createTableScrollPane(cardTable, 10);
+        cardListCard.add(UiTheme.createTableSectionHeader("Danh sách thẻ nhân viên", null, cardTable), BorderLayout.NORTH);
+        JScrollPane cardScroll = UiTheme.createTableScrollPane(cardTable, 7, "Chưa có thẻ nào phù hợp bộ lọc");
         cardListCard.add(cardScroll, BorderLayout.CENTER);
 
         UiTheme.styleTable(logTable);
         UiTheme.enableTableSorting(logTable, 0, SortOrder.DESCENDING, "Chi tiết");
         UiTheme.applyColumnWidths(logTable, 135, 75, 100, 82, 220);
         JPanel logCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
-        logCard.add(UiTheme.createSectionHeader("Nhật ký xác thực PIN & cấp thẻ gần đây", null), BorderLayout.NORTH);
-        JScrollPane logScroll = UiTheme.createTableScrollPane(logTable, 10);
+        logCard.add(UiTheme.createTableSectionHeader("Nhật ký xác thực PIN & cấp thẻ gần đây", null, logTable), BorderLayout.NORTH);
+        JScrollPane logScroll = UiTheme.createTableScrollPane(logTable, 7, "Chưa có nhật ký PIN / cấp thẻ");
         logCard.add(logScroll, BorderLayout.CENTER);
 
         JPanel leftStack = new JPanel(new BorderLayout(0, 10));
@@ -351,27 +364,163 @@ public final class CardManagementPanel extends JPanel {
         JPanel rightCol = new JPanel(new BorderLayout(0, 10));
         rightCol.setOpaque(false);
 
+        JPanel topRightStack = new JPanel(new BorderLayout(0, 10));
+        topRightStack.setOpaque(false);
+
         JPanel visualCardBox = UiTheme.createCardPanel(new BorderLayout(0, 4));
         visualCardBox.add(UiTheme.createCardPreviewHeader("Xem trước thẻ thông minh", cardVisual), BorderLayout.NORTH);
         visualCardBox.add(cardVisual, BorderLayout.CENTER);
-        rightCol.add(visualCardBox, BorderLayout.NORTH);
+        topRightStack.add(visualCardBox, BorderLayout.NORTH);
 
         if (photoWidget != null) {
             JPanel photoCard = UiTheme.createCardPanel(new BorderLayout());
             photoCard.add(photoWidget, BorderLayout.CENTER);
-            rightCol.add(photoCard, BorderLayout.CENTER);
+            topRightStack.add(photoCard, BorderLayout.CENTER);
         }
+
+        rightCol.add(topRightStack, BorderLayout.NORTH);
+        rightCol.add(buildCardDetailSummaryCard(), BorderLayout.CENTER);
 
         JPanel rightWrap = new JPanel(new BorderLayout());
         rightWrap.setOpaque(false);
-        rightWrap.setMinimumSize(new Dimension(370, 0));
-        rightWrap.add(rightCol, BorderLayout.NORTH);
+        rightWrap.setMinimumSize(new Dimension(372, 0));
+        rightWrap.add(rightCol, BorderLayout.CENTER);
 
         JSplitPane mainSplit = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, leftStack, rightWrap);
-        mainSplit.setResizeWeight(0.66);
+        mainSplit.setResizeWeight(0.64);
         mainSplit.setOpaque(false);
         mainSplit.setBorder(null);
         return mainSplit;
+    }
+
+    private JPanel buildCardDetailSummaryCard() {
+        JPanel card = UiTheme.createCardPanel(new BorderLayout(0, 8));
+
+        JPanel hdr = new JPanel(new BorderLayout(8, 0));
+        hdr.setOpaque(false);
+        JLabel titleLbl = new JLabel("Tình trạng & Bảo mật thẻ");
+        titleLbl.setFont(titleLbl.getFont().deriveFont(Font.BOLD, 14f));
+        titleLbl.setForeground(UiTheme.TEXT_PRIMARY);
+        detailIssuedLabel.setFont(detailIssuedLabel.getFont().deriveFont(Font.PLAIN, 11.5f));
+        detailIssuedLabel.setForeground(UiTheme.TEXT_SECONDARY);
+        hdr.add(titleLbl, BorderLayout.WEST);
+        hdr.add(detailIssuedLabel, BorderLayout.EAST);
+        card.add(hdr, BorderLayout.NORTH);
+
+        JPanel body = new JPanel(new BorderLayout(0, 8));
+        body.setOpaque(false);
+
+        JPanel tiles = new JPanel(new GridLayout(2, 2, 8, 8));
+        tiles.setOpaque(false);
+        tiles.add(summaryStatusTile);
+        tiles.add(summaryPinTile);
+        tiles.add(summaryCryptoTile);
+        tiles.add(summaryOwnerTile);
+        body.add(tiles, BorderLayout.NORTH);
+
+        JPanel metaBox = new JPanel(new GridLayout(3, 1, 0, 3)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UiTheme.ZEBRA_ROW);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+                g2.setColor(UiTheme.CARD_BORDER);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+                g2.dispose();
+            }
+        };
+        metaBox.setOpaque(false);
+        metaBox.setBorder(BorderFactory.createEmptyBorder(8, 10, 8, 10));
+
+        detailAidLabel.setFont(new Font(Font.MONOSPACED, Font.BOLD, 11));
+        detailAidLabel.setForeground(UiTheme.TEXT_PRIMARY);
+        detailRsaMetaLabel.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 11));
+        detailRsaMetaLabel.setForeground(UiTheme.TEXT_SECONDARY);
+        detailUpdatedLabel.setFont(detailUpdatedLabel.getFont().deriveFont(Font.PLAIN, 11.5f));
+        detailUpdatedLabel.setForeground(UiTheme.TEXT_SECONDARY);
+
+        metaBox.add(detailAidLabel);
+        metaBox.add(detailRsaMetaLabel);
+        metaBox.add(detailUpdatedLabel);
+
+        JPanel metaWrap = new JPanel(new BorderLayout());
+        metaWrap.setOpaque(false);
+        metaWrap.add(metaBox, BorderLayout.NORTH);
+        body.add(metaWrap, BorderLayout.CENTER);
+
+        card.add(body, BorderLayout.CENTER);
+        return card;
+    }
+
+    private enum TileTone {
+        NEUTRAL, ALLOW, WARN, DENY, INFO
+    }
+
+    private static final class SummaryTile extends JPanel {
+        private final JLabel valueLabel = new JLabel("—");
+        private TileTone tone = TileTone.NEUTRAL;
+
+        SummaryTile(String title) {
+            super(new BorderLayout(0, 2));
+            setOpaque(false);
+            setBorder(BorderFactory.createEmptyBorder(7, 10, 7, 10));
+
+            JLabel titleLbl = new JLabel(title);
+            titleLbl.setFont(titleLbl.getFont().deriveFont(Font.PLAIN, 11f));
+            titleLbl.setForeground(UiTheme.TEXT_SECONDARY);
+
+            valueLabel.setFont(valueLabel.getFont().deriveFont(Font.BOLD, 12f));
+            valueLabel.setForeground(resolveTileFg(TileTone.NEUTRAL));
+
+            add(titleLbl, BorderLayout.NORTH);
+            add(valueLabel, BorderLayout.CENTER);
+        }
+
+        void setState(String value, TileTone tone) {
+            this.tone = tone == null ? TileTone.NEUTRAL : tone;
+            valueLabel.setText(value == null ? "—" : value);
+            valueLabel.setForeground(resolveTileFg(this.tone));
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            valueLabel.setForeground(resolveTileFg(tone));
+            g2.setColor(resolveTileBg(tone));
+            g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+            g2.setColor(UiTheme.CARD_BORDER);
+            g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+            g2.dispose();
+        }
+    }
+
+    private static Color resolveTileBg(TileTone tone) {
+        if (tone == null) {
+            return UiTheme.ZEBRA_ROW;
+        }
+        return switch (tone) {
+            case ALLOW -> UiTheme.COLOR_ALLOW_BG;
+            case WARN -> UiTheme.COLOR_WARN_BG;
+            case DENY -> UiTheme.COLOR_DENY_BG;
+            case INFO -> UiTheme.COLOR_INFO_BG;
+            case NEUTRAL -> UiTheme.ZEBRA_ROW;
+        };
+    }
+
+    private static Color resolveTileFg(TileTone tone) {
+        if (tone == null) {
+            return UiTheme.TEXT_SECONDARY;
+        }
+        return switch (tone) {
+            case ALLOW -> UiTheme.COLOR_ALLOW_FG;
+            case WARN -> UiTheme.COLOR_WARN_FG;
+            case DENY -> UiTheme.COLOR_DENY_FG;
+            case INFO -> UiTheme.COLOR_INFO_FG;
+            case NEUTRAL -> UiTheme.TEXT_PRIMARY;
+        };
     }
 
     private void onCardSelectionChanged() {
@@ -396,6 +545,14 @@ public final class CardManagementPanel extends JPanel {
 
         if (selected == null) {
             cardVisual.setCard(null, null, (byte[]) null);
+            detailIssuedLabel.setText("Chưa chọn thẻ");
+            summaryStatusTile.setState("—", TileTone.NEUTRAL);
+            summaryPinTile.setState("—", TileTone.NEUTRAL);
+            summaryCryptoTile.setState("—", TileTone.NEUTRAL);
+            summaryOwnerTile.setState("—", TileTone.NEUTRAL);
+            detailAidLabel.setText("AID: —");
+            detailRsaMetaLabel.setText("RSA Public Key: —");
+            detailUpdatedLabel.setText("Cập nhật: —");
             if (photoWidget != null) {
                 photoWidget.setTargetCard(null, false);
             }
@@ -405,7 +562,45 @@ public final class CardManagementPanel extends JPanel {
 
         VirtualCard vc = selected.getCard();
         Employee emp = selected.getEmployee();
+        CardSecurityProfile sec = selected.getSecurityProfile();
         cardVisual.setCard(emp, vc, photoService);
+
+        detailIssuedLabel.setText(vc.getIssuedAt() != null
+                ? "Cấp: " + vc.getIssuedAt().format(UiTheme.DATE_FMT)
+                : vc.getCardId());
+        TileTone stTone = vc.getStatus() == CardStatus.ACTIVE ? TileTone.ALLOW
+                : (vc.getStatus() == CardStatus.LOCKED ? TileTone.WARN : TileTone.DENY);
+        summaryStatusTile.setState(vc.getStatus().name(), stTone);
+
+        if (sec != null && sec.isPinLocked()) {
+            summaryPinTile.setState("Khóa PIN (0/3)", TileTone.DENY);
+        } else {
+            int tries = sec != null ? sec.getPinTriesRemaining() : 3;
+            summaryPinTile.setState((vc.isPinVerified() ? "Đã xác thực" : "Chưa xác thực") + " (" + tries + "/3)",
+                    vc.isPinVerified() ? TileTone.ALLOW : TileTone.WARN);
+        }
+
+        summaryCryptoTile.setState(vc.isCryptoVerified() ? "Hợp lệ" : "Chưa xác minh",
+                vc.isCryptoVerified() ? TileTone.ALLOW : TileTone.WARN);
+        summaryOwnerTile.setState(vc.getEmployeeId() + (emp != null ? " · " + emp.getFullName() : ""), TileTone.INFO);
+
+        String aidStr;
+        try {
+            aidStr = ApduSimulatorCardGateway.formatAidHex(
+                    ApduSimulatorCardGateway.resolveAppletAid(vc.getCardId()));
+        } catch (Exception ignored) {
+            aidStr = "11 22 33 44 55";
+        }
+        detailAidLabel.setText("AID: " + aidStr);
+        if (sec != null) {
+            String pk = sec.getRsaPublicKeyB64();
+            String pkPreview = pk.length() > 24 ? pk.substring(0, 24) + "..." : pk;
+            detailRsaMetaLabel.setText("RSA Pub: " + pkPreview);
+            detailUpdatedLabel.setText("Cập nhật bảo mật: " + sec.getUpdatedAt().format(UiTheme.DATE_TIME_FMT));
+        } else {
+            detailRsaMetaLabel.setText("RSA Public Key: Chưa khởi tạo");
+            detailUpdatedLabel.setText("Cập nhật bảo mật: —");
+        }
 
         if (photoWidget != null) {
             photoWidget.setTargetCard(vc.getCardId(), adminScope);

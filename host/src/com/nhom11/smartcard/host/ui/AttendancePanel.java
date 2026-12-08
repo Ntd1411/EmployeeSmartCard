@@ -10,13 +10,19 @@ import com.nhom11.smartcard.host.service.AttendanceService;
 import com.nhom11.smartcard.host.service.CardPhotoService;
 import com.nhom11.smartcard.host.service.PunchResult;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Insets;
+import java.awt.RenderingHints;
 import java.awt.event.HierarchyEvent;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
@@ -68,6 +74,9 @@ public class AttendancePanel extends JPanel {
     private final SmartCardVisualPanel cardVisual = new SmartCardVisualPanel();
     private final JLabel clockTimeLabel = new JLabel("00:00:00", SwingConstants.RIGHT);
     private final JLabel clockDateLabel = new JLabel("", SwingConstants.RIGHT);
+    private final JLabel todayStateLabel = new JLabel("Chưa chấm công");
+    private final JLabel todayLastPunchLabel = new JLabel("Chưa có hôm nay");
+    private final JLabel todayCountLabel = new JLabel("0 lượt (0 vào · 0 ra)");
 
     private boolean adminScope = true;
     private String restrictedEmployeeId = null;
@@ -260,6 +269,7 @@ public class AttendancePanel extends JPanel {
         form.add(buttonRow, gbc);
 
         formCard.add(form, BorderLayout.CENTER);
+        formCard.add(buildTodayShiftSummaryStrip(), BorderLayout.SOUTH);
 
         JPanel cardPreviewBox = UiTheme.createCardPanel(new BorderLayout(0, 4));
         cardPreviewBox.add(UiTheme.createCardPreviewHeader("Thẻ đang quẹt", cardVisual), BorderLayout.NORTH);
@@ -270,16 +280,54 @@ public class AttendancePanel extends JPanel {
         return topWrapper;
     }
 
+    private JPanel buildTodayShiftSummaryStrip() {
+        JPanel strip = new JPanel(new GridLayout(1, 3, 8, 0));
+        strip.setOpaque(false);
+        strip.setBorder(BorderFactory.createEmptyBorder(2, 2, 0, 2));
+        strip.add(createSummaryTile("Trạng thái hôm nay", todayStateLabel));
+        strip.add(createSummaryTile("Lượt gần nhất", todayLastPunchLabel));
+        strip.add(createSummaryTile("Tổng lượt hôm nay", todayCountLabel));
+        return strip;
+    }
+
+    private static JPanel createSummaryTile(String caption, JLabel valueLabel) {
+        JPanel tile = new JPanel(new BorderLayout(0, 2)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(UiTheme.ZEBRA_ROW);
+                g2.fillRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+                g2.setColor(UiTheme.CARD_BORDER);
+                g2.drawRoundRect(0, 0, getWidth() - 1, getHeight() - 1, 9, 9);
+                g2.dispose();
+            }
+        };
+        tile.setOpaque(false);
+        tile.setBorder(BorderFactory.createEmptyBorder(7, 10, 7, 10));
+
+        JLabel capLbl = new JLabel(caption);
+        capLbl.setFont(capLbl.getFont().deriveFont(Font.PLAIN, 10.5f));
+        capLbl.setForeground(UiTheme.TEXT_SECONDARY);
+
+        valueLabel.setFont(valueLabel.getFont().deriveFont(Font.BOLD, 12f));
+        valueLabel.setForeground(UiTheme.TEXT_PRIMARY);
+
+        tile.add(capLbl, BorderLayout.NORTH);
+        tile.add(valueLabel, BorderLayout.CENTER);
+        return tile;
+    }
+
     private JPanel buildTablePanel() {
         JPanel tableCard = UiTheme.createCardPanel(new BorderLayout(0, 6));
-        tableCard.add(UiTheme.createSectionHeader(
-                "Lịch sử chấm công gần đây",
-                "Các bản ghi mới nhất hiển thị ở trên cùng"), BorderLayout.NORTH);
-
         JTable table = new JTable(tableModel);
         UiTheme.styleTable(table);
         UiTheme.enableTableSorting(table, 5, SortOrder.DESCENDING, "Ghi chú", "Nguồn");
-        JScrollPane scrollPane = UiTheme.createTableScrollPane(table, 10);
+        tableCard.add(UiTheme.createTableSectionHeader(
+                "Lịch sử chấm công gần đây",
+                "Các bản ghi mới nhất hiển thị ở trên cùng",
+                table), BorderLayout.NORTH);
+        JScrollPane scrollPane = UiTheme.createTableScrollPane(table, 10, "Chưa có lượt chấm công nào");
         tableCard.add(scrollPane, BorderLayout.CENTER);
         return tableCard;
     }
@@ -370,12 +418,14 @@ public class AttendancePanel extends JPanel {
         if (selected == null) {
             cardInfoLabel.setText("-");
             cardVisual.setCard(null, null, (byte[]) null);
+            refreshTodayShiftSummary();
             return;
         }
         VirtualCard card = cardProvider.findByCardId(selected.cardId).orElse(null);
         if (card == null) {
             cardInfoLabel.setText("Không tìm thấy thẻ");
             cardVisual.setCard(null, null, (byte[]) null);
+            refreshTodayShiftSummary();
             return;
         }
         Employee emp = employeeProvider.findById(card.getEmployeeId()).orElse(null);
@@ -387,6 +437,53 @@ public class AttendancePanel extends JPanel {
                 + " | Trạng thái: " + card.getStatus()
                 + " | PIN: " + (card.isPinVerified() ? "OK" : "Chưa")
                 + " | Crypto: " + (card.isCryptoVerified() ? "OK" : "Chưa"));
+        refreshTodayShiftSummary();
+    }
+
+    private void refreshTodayShiftSummary() {
+        CardOption selected = (CardOption) cardCombo.getSelectedItem();
+        if (selected == null) {
+            todayStateLabel.setText("Chưa chọn thẻ");
+            todayStateLabel.setForeground(UiTheme.TEXT_SECONDARY);
+            todayLastPunchLabel.setText("—");
+            todayCountLabel.setText("0 lượt (0 vào · 0 ra)");
+            return;
+        }
+        VirtualCard card = cardProvider.findByCardId(selected.cardId).orElse(null);
+        String targetEmpId = card != null ? card.getEmployeeId() : null;
+        LocalDate today = LocalDate.now();
+        int inCount = 0;
+        int outCount = 0;
+        AttendanceRecord latest = null;
+        for (AttendanceRecord r : attendanceService.listAllRecords()) {
+            boolean match = selected.cardId.equals(r.getCardId())
+                    || (targetEmpId != null && targetEmpId.equals(r.getEmployeeId()));
+            if (!match || !r.getTimestamp().toLocalDate().equals(today)) {
+                continue;
+            }
+            if (r.getEventType() == AttendanceEventType.CHECK_IN) {
+                inCount++;
+            } else {
+                outCount++;
+            }
+            if (latest == null || r.getTimestamp().isAfter(latest.getTimestamp())) {
+                latest = r;
+            }
+        }
+        if (latest == null) {
+            todayStateLabel.setText("Chưa chấm công");
+            todayStateLabel.setForeground(UiTheme.TEXT_SECONDARY);
+            todayLastPunchLabel.setText("Chưa có hôm nay");
+        } else if (latest.getEventType() == AttendanceEventType.CHECK_IN) {
+            todayStateLabel.setText("Đang trong ca");
+            todayStateLabel.setForeground(UiTheme.COLOR_ALLOW_FG);
+            todayLastPunchLabel.setText("CHECK_IN · " + latest.getTimestamp().format(CLOCK_TIME_FMT));
+        } else {
+            todayStateLabel.setText("Đã ra ca");
+            todayStateLabel.setForeground(UiTheme.COLOR_INFO_FG);
+            todayLastPunchLabel.setText("CHECK_OUT · " + latest.getTimestamp().format(CLOCK_TIME_FMT));
+        }
+        todayCountLabel.setText((inCount + outCount) + " lượt (" + inCount + " vào · " + outCount + " ra)");
     }
 
     private void refreshTable() {
@@ -412,6 +509,7 @@ public class AttendancePanel extends JPanel {
                     r.getNote()
             });
         }
+        refreshTodayShiftSummary();
     }
 
     private static final class CardOption {

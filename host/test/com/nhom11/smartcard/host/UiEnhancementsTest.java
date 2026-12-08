@@ -1,21 +1,49 @@
 package com.nhom11.smartcard.host;
 
+import com.nhom11.smartcard.host.db.SqliteAccessLogRepository;
 import com.nhom11.smartcard.host.db.SqliteAccessPolicyProvider;
+import com.nhom11.smartcard.host.db.SqliteAttendanceRepository;
+import com.nhom11.smartcard.host.db.SqliteCardSecurityRepository;
 import com.nhom11.smartcard.host.db.SqliteDatabase;
 import com.nhom11.smartcard.host.db.SqliteEmployeeProvider;
 import com.nhom11.smartcard.host.db.SqliteOrganizationRepository;
+import com.nhom11.smartcard.host.db.SqliteVirtualCardProvider;
 import com.nhom11.smartcard.host.model.AccessRule;
 import com.nhom11.smartcard.host.model.Area;
+import com.nhom11.smartcard.host.model.CardStatus;
 import com.nhom11.smartcard.host.model.Employee;
 import com.nhom11.smartcard.host.model.TemporaryGrant;
+import com.nhom11.smartcard.host.model.VirtualCard;
+import com.nhom11.smartcard.host.provider.ApduSimulatorCardGateway;
 import com.nhom11.smartcard.host.provider.InMemoryAccessPolicyProvider;
+import com.nhom11.smartcard.host.provider.InMemoryVirtualCardProvider;
+import com.nhom11.smartcard.host.provider.VirtualStoreCardGateway;
+import com.nhom11.smartcard.host.service.AccountService;
+import com.nhom11.smartcard.host.service.AttendanceService;
+import com.nhom11.smartcard.host.service.CardIssuanceService;
+import com.nhom11.smartcard.host.service.CardLifecycleService;
+import com.nhom11.smartcard.host.service.CardPhotoService;
+import com.nhom11.smartcard.host.service.CardPinService;
+import com.nhom11.smartcard.host.service.EmployeeManagementService;
 import com.nhom11.smartcard.host.ui.AccessPolicyPanel;
+import com.nhom11.smartcard.host.ui.AccountPanel;
+import com.nhom11.smartcard.host.ui.AttendancePanel;
+import com.nhom11.smartcard.host.ui.CardManagementPanel;
+import com.nhom11.smartcard.host.ui.DashboardPanel;
+import com.nhom11.smartcard.host.ui.EmployeeManagementPanel;
 import com.nhom11.smartcard.host.ui.OrganizationPanel;
 import com.nhom11.smartcard.host.ui.SearchableSelector;
+import com.nhom11.smartcard.host.ui.SmartCardVisualPanel;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Dimension;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.List;
+import javax.swing.JScrollPane;
+import javax.swing.JViewport;
+import javax.swing.Scrollable;
 import javax.swing.SwingUtilities;
 
 /**
@@ -37,7 +65,132 @@ public final class UiEnhancementsTest {
         testHybridSearch();
         testOrganizationRepository();
         testUs01AndUs02ConflictRules();
+        testSmartCardRatioAndPanelSymmetry();
+        testAdaptiveViewportAndAllPanels();
         System.out.println("UiEnhancementsTest: " + checks + " checks passed.");
+    }
+
+    private static void testAdaptiveViewportAndAllPanels() throws Exception {
+        Path dir = Files.createTempDirectory("all-panels-test-");
+        SqliteDatabase db = new SqliteDatabase(dir.resolve("smartcard.db"));
+        SqliteEmployeeProvider empProvider = new SqliteEmployeeProvider(db);
+        empProvider.save(new Employee("EMP001", "Tran Minh Khoa", "Ky thuat", "Lap trinh vien", true));
+        SqliteVirtualCardProvider cardProvider = new SqliteVirtualCardProvider(db);
+        cardProvider.save(new VirtualCard("CARD-001", "EMP001", CardStatus.ACTIVE, true, true,
+                LocalDateTime.of(2026, 11, 4, 9, 0)));
+        SqliteCardSecurityRepository secRepo = new SqliteCardSecurityRepository(db);
+        SqliteAttendanceRepository attRepo = new SqliteAttendanceRepository(db);
+        SqliteAccessLogRepository logRepo = new SqliteAccessLogRepository(db);
+        InMemoryAccessPolicyProvider seed = new InMemoryAccessPolicyProvider();
+        seed.putArea(new Area("AREA-LOBBY", 1, "Sanh chinh", 1));
+        AccountService accounts = new AccountService(db);
+        accounts.setup("admin", "admin-pass-1".toCharArray());
+        accounts.login("admin", "admin-pass-1".toCharArray());
+        accounts.create("user1", "user-pass-1".toCharArray(), AccountService.Role.USER, "EMP001");
+
+        SqliteAccessPolicyProvider policyProvider = new SqliteAccessPolicyProvider(
+                db, empProvider, seed, accounts::requireAdmin);
+        SqliteOrganizationRepository orgRepo = new SqliteOrganizationRepository(db, accounts::requireAdmin);
+        ApduSimulatorCardGateway apduGw = new ApduSimulatorCardGateway(cardProvider);
+        CardPhotoService photoService = new CardPhotoService(cardProvider, accounts::requireAdmin, apduGw);
+        CardIssuanceService issuanceService = new CardIssuanceService(
+                empProvider, cardProvider, secRepo, photoService, apduGw, accounts::requireAdmin);
+        issuanceService.ensureSeedSecurityProfiles("1234".toCharArray());
+        CardPinService pinService = new CardPinService(
+                cardProvider, secRepo, empProvider, apduGw, accounts::requireAdmin);
+        CardLifecycleService lifecycle = new CardLifecycleService(cardProvider, accounts::requireAdmin);
+        AttendanceService attendanceService = new AttendanceService(
+                empProvider, cardProvider, attRepo, new VirtualStoreCardGateway(cardProvider));
+
+        SwingUtilities.invokeAndWait(() -> {
+            OrganizationPanel orgPanel = new OrganizationPanel(orgRepo, () -> { });
+            orgPanel.setSize(1200, 900);
+            orgPanel.doLayout();
+            JScrollPane scroll = null;
+            for (Component c : orgPanel.getComponents()) {
+                if (c instanceof JScrollPane sp) {
+                    scroll = sp;
+                    break;
+                }
+            }
+            check(scroll != null, "OrganizationPanel wraps content in JScrollPane");
+            JViewport vp = scroll.getViewport();
+            Scrollable view = (Scrollable) vp.getView();
+            Dimension pref = ((Component) view).getPreferredSize();
+            vp.setSize(1160, pref.height + 160);
+            check(view.getScrollableTracksViewportHeight(),
+                    "Adaptive scroll pane tracks viewport height when viewport is taller than content");
+            vp.setSize(1160, Math.max(120, pref.height - 120));
+            check(!view.getScrollableTracksViewportHeight(),
+                    "Adaptive scroll pane enables scrolling when viewport is shorter than content");
+
+            AccessPolicyPanel rulesPanel = new AccessPolicyPanel(
+                    policyProvider, empProvider, () -> { }, AccessPolicyPanel.Mode.RULES_ONLY);
+            rulesPanel.setSize(1200, 720);
+            rulesPanel.doLayout();
+
+            AccessPolicyPanel grantsPanel = new AccessPolicyPanel(
+                    policyProvider, empProvider, () -> { }, AccessPolicyPanel.Mode.GRANTS_ONLY);
+            grantsPanel.setSize(1200, 720);
+            grantsPanel.doLayout();
+
+            AccountPanel accountPanel = new AccountPanel(
+                    accounts, empProvider, cardProvider, photoService, () -> { }, () -> { });
+            accountPanel.setSize(1200, 720);
+            accountPanel.doLayout();
+            accounts.logout();
+            accounts.login("user1", "user-pass-1".toCharArray());
+            accountPanel.refresh();
+            accountPanel.doLayout();
+
+            accounts.logout();
+            accounts.login("admin", "admin-pass-1".toCharArray());
+
+            AttendancePanel attendancePanel = new AttendancePanel(
+                    empProvider, cardProvider, attendanceService, () -> true, () -> { }, photoService);
+            attendancePanel.setSize(1200, 720);
+            attendancePanel.doLayout();
+
+            CardManagementPanel cardPanel = new CardManagementPanel(
+                    empProvider, issuanceService, pinService, lifecycle, photoService, apduGw, () -> { }, () -> { });
+            cardPanel.setSize(1200, 720);
+            cardPanel.doLayout();
+
+            DashboardPanel dashboardPanel = new DashboardPanel(
+                    empProvider, cardProvider, attRepo, logRepo, photoService, nav -> { });
+            dashboardPanel.setSize(1200, 720);
+            dashboardPanel.doLayout();
+        });
+        check(true, "All 6 upgraded panels construct and lay out cleanly in headless mode");
+    }
+
+    private static void testSmartCardRatioAndPanelSymmetry() throws Exception {
+        SmartCardVisualPanel cardPanel = new SmartCardVisualPanel();
+        Dimension d1 = cardPanel.computeCardSize(388, 198);
+        double ratio1 = d1.width / (double) d1.height;
+        check(ratio1 >= 1.55 && ratio1 <= 1.63,
+                "CR80 ratio preserved at 388x198 (got " + d1.width + "x" + d1.height + ", ratio=" + ratio1 + ")");
+
+        Dimension d2 = cardPanel.computeCardSize(420, 220);
+        double ratio2 = d2.width / (double) d2.height;
+        check(ratio2 >= 1.55 && ratio2 <= 1.63,
+                "CR80 ratio preserved at 420x220 (got " + d2.width + "x" + d2.height + ", ratio=" + ratio2 + ")");
+
+        Path dir = Files.createTempDirectory("emp-panel-test-");
+        SqliteDatabase db = new SqliteDatabase(dir.resolve("smartcard.db"));
+        SqliteEmployeeProvider empProvider = new SqliteEmployeeProvider(db);
+        empProvider.save(new Employee("EMP001", "Tran Minh Khoa", "Ky thuat", "Lap trinh vien", true));
+        InMemoryVirtualCardProvider cardProvider = new InMemoryVirtualCardProvider();
+        EmployeeManagementService empService = new EmployeeManagementService(empProvider, cardProvider, () -> { });
+        CardPhotoService photoService = new CardPhotoService(dir.resolve("photos"), cardProvider, () -> { });
+        SwingUtilities.invokeAndWait(() -> {
+            EmployeeManagementPanel panel = new EmployeeManagementPanel(
+                    empService, cardProvider, photoService, () -> { }, () -> { });
+            panel.setScope(true);
+            panel.setSize(1200, 700);
+            panel.doLayout();
+        });
+        check(true, "EmployeeManagementPanel constructs and lays out cleanly in headless mode");
     }
 
     private static void testHybridSearch() {
